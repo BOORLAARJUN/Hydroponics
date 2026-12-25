@@ -1,0 +1,19 @@
+{
+  "client_id": "client_hydroponic_tds",
+  "display_name": "Simulated Hydroponic Lettuce Unit C",
+  "is_simulated": true,
+  "dataset_key": "hydroponic_tds",
+  "dataset_doi": "10.17632/kjkpy2zv7m.1",
+  "crop_type": "Lettuce (Hydroponic)",
+  "resample_freq": "15min",
+  "total_rows": 1440,
+  "train_rows": 985,
+  "val_rows": 211,
+  "test_rows": 212,
+  "leakage_gap_steps": 16,
+  "observed_features": [
+    "tds_ppm"
+  ],
+  "start_timestamp": "2026-01-17 00:00:00",
+  "end_timestamp": "2026-01-31 23:45:00"
+}

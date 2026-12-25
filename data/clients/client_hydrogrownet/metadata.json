@@ -1,0 +1,26 @@
+{
+  "client_id": "client_hydrogrownet",
+  "display_name": "Simulated Batavia NFT Unit D",
+  "is_simulated": true,
+  "dataset_key": "hydrogrownet",
+  "dataset_doi": "10.17632/g6cm3v3wdp.5",
+  "crop_type": "Batavia Lettuce (NFT)",
+  "resample_freq": "15min",
+  "total_rows": 8482,
+  "train_rows": 5915,
+  "val_rows": 1267,
+  "test_rows": 1268,
+  "leakage_gap_steps": 16,
+  "observed_features": [
+    "tds_ppm",
+    "ph",
+    "ec_ms_cm",
+    "water_temp_c",
+    "air_temp_c",
+    "humidity_pct",
+    "light_lux",
+    "co2_ppm"
+  ],
+  "start_timestamp": "2024-01-04 10:00:00",
+  "end_timestamp": "2024-12-06 14:00:00"
+}

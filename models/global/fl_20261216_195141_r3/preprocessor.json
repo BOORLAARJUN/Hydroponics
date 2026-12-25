@@ -1,0 +1,49 @@
+{
+  "feature_order": [
+    "tds_ppm",
+    "ph",
+    "ec_ms_cm",
+    "water_temp_c",
+    "air_temp_c",
+    "humidity_pct",
+    "light_lux",
+    "co2_ppm"
+  ],
+  "mask_order": [
+    "has_tds",
+    "has_ph",
+    "has_ec",
+    "has_water_temp",
+    "has_air_temp",
+    "has_humidity",
+    "has_light",
+    "has_co2"
+  ],
+  "target_order": [
+    "tds_ppm",
+    "ph",
+    "ec_ms_cm"
+  ],
+  "means": {
+    "tds_ppm": 574.795236869106,
+    "ph": 7.230076623985465,
+    "ec_ms_cm": 1.930372815789474,
+    "water_temp_c": 24.642353207752876,
+    "air_temp_c": 21.57645508982036,
+    "humidity_pct": 57.83203079555175,
+    "light_lux": 12975.48085106383,
+    "co2_ppm": 454.48274764756206
+  },
+  "stds": {
+    "tds_ppm": 270.3188398232225,
+    "ph": 0.7547364269096458,
+    "ec_ms_cm": 0.21578373779818286,
+    "water_temp_c": 1.1611135551940757,
+    "air_temp_c": 4.488808018289208,
+    "humidity_pct": 5.519806913758597,
+    "light_lux": 21479.409215979515,
+    "co2_ppm": 26.754530822524295
+  },
+  "window_size": 12,
+  "forecast_horizon": 4
+}

@@ -1,0 +1,39 @@
+{
+  "client_id": "client_hydroponic_tds",
+  "model_type": "federated_local",
+  "train_samples": 970,
+  "val_loss": 0.013356192968785763,
+  "val_metrics": {
+    "per_target": {
+      "tds_ppm": {
+        "mae": 26.1445,
+        "rmse": 31.2405,
+        "r2": 0.9347,
+        "count": 784
+      },
+      "ph": {
+        "mae": null,
+        "rmse": null,
+        "r2": null,
+        "count": 0
+      },
+      "ec_ms_cm": {
+        "mae": null,
+        "rmse": null,
+        "r2": null,
+        "count": 0
+      }
+    },
+    "overall_mae": 26.1445,
+    "overall_rmse": 31.2405,
+    "overall_r2": 0.9347
+  },
+  "model_config": {
+    "input_size": 16,
+    "hidden_size": 64,
+    "num_layers": 2,
+    "horizon": 4,
+    "output_size": 3,
+    "dropout": 0.15
+  }
+}

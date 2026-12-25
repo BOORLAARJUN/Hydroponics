@@ -1,0 +1,39 @@
+{
+  "client_id": "client_aquaponic_b",
+  "model_type": "federated_local",
+  "train_samples": 615,
+  "val_loss": 0.14055079221725464,
+  "val_metrics": {
+    "per_target": {
+      "tds_ppm": {
+        "mae": 32.3229,
+        "rmse": 36.4494,
+        "r2": -2.6656,
+        "count": 480
+      },
+      "ph": {
+        "mae": 0.2594,
+        "rmse": 0.387,
+        "r2": 0.5338,
+        "count": 480
+      },
+      "ec_ms_cm": {
+        "mae": null,
+        "rmse": null,
+        "r2": null,
+        "count": 0
+      }
+    },
+    "overall_mae": 16.2911,
+    "overall_rmse": 18.4182,
+    "overall_r2": -1.0659
+  },
+  "model_config": {
+    "input_size": 16,
+    "hidden_size": 64,
+    "num_layers": 2,
+    "horizon": 4,
+    "output_size": 3,
+    "dropout": 0.15
+  }
+}
