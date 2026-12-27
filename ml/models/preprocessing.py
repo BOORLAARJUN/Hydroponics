@@ -26,6 +26,8 @@ DEFAULT_MEANS: Dict[str, float] = {
     "humidity_pct": 60.0,
     "light_lux": 10000.0,
     "co2_ppm": 450.0,
+    "plant_green_fraction": 0.20,
+    "plant_foreground_fraction": 0.30,
 }
 
 DEFAULT_STDS: Dict[str, float] = {
@@ -37,6 +39,8 @@ DEFAULT_STDS: Dict[str, float] = {
     "humidity_pct": 15.0,
     "light_lux": 10000.0,
     "co2_ppm": 150.0,
+    "plant_green_fraction": 0.20,
+    "plant_foreground_fraction": 0.25,
 }
 
 
@@ -65,7 +69,7 @@ class FeaturePreprocessor:
         )
 
     def transform_inputs(self, df: pd.DataFrame) -> np.ndarray:
-        """Transform DataFrame into (T, 16) float32 array with zeroed missing values + masks."""
+        """Transform observations into normalized values plus explicit availability masks."""
         feats = np.zeros((len(df), len(self.feature_order)), dtype=np.float32)
         masks = np.zeros((len(df), len(self.mask_order)), dtype=np.float32)
 

@@ -208,6 +208,33 @@ def parse_hydrogrownet(extract_dir: Path) -> pd.DataFrame:
     return combined.sort_values("timestamp").reset_index(drop=True)
 
 
+def join_hydrogrownet_vision_features(sensor_df: pd.DataFrame, image_features_path: Path) -> pd.DataFrame:
+    """Join sampled image growth proxies to sensor rows by nearest timestamp.
+
+    Joins only within 30 minutes and never fills image features across longer gaps.
+    The aggregate represents a camera/segment sample, not a persistent plant identity.
+    """
+    if not image_features_path.is_file():
+        return sensor_df
+    image_df = pd.read_csv(image_features_path, parse_dates=["timestamp"])
+    if image_df.empty:
+        return sensor_df
+    image_df = image_df.sort_values("timestamp")
+    sensor_df = sensor_df.copy()
+    sensor_df["timestamp"] = pd.to_datetime(sensor_df["timestamp"], errors="coerce")
+    sensor_df = sensor_df.dropna(subset=["timestamp"]).sort_values("timestamp")
+    cols = ["timestamp", "plant_green_fraction", "plant_foreground_fraction"]
+    vision = image_df[cols].dropna(subset=["timestamp"]).sort_values("timestamp")
+    joined = pd.merge_asof(
+        sensor_df,
+        vision,
+        on="timestamp",
+        direction="nearest",
+        tolerance=pd.Timedelta("30min"),
+    )
+    return joined
+
+
 def temporal_train_val_test_split(
     df: pd.DataFrame,
     train_ratio: float = 0.70,
@@ -241,23 +268,19 @@ def prepare_client_partitions(
     window_size: int = 12,
     forecast_horizon: int = 4,
 ) -> Dict[str, Dict[str, Any]]:
-    """Preprocess the 3 public datasets and create 4 isolated simulated federated client partitions.
+    """Preprocess the 3 public datasets into 3 simulated dataset-level clients.
 
     Clients:
-        1. client_aquaponic_a: First chronological half of Aquaponic Lettuce (447dppnf9h)
-        2. client_aquaponic_b: Second chronological half of Aquaponic Lettuce (447dppnf9h)
-        3. client_hydroponic_tds: Hydroponic Lettuce TDS (kjkpy2zv7m)
-        4. client_hydrogrownet: HydroGrowNet Batavia Lettuce (g6cm3v3wdp)
+        1. client_aquaponic: Aquaponic Lettuce (447dppnf9h)
+        2. client_hydroponic_tds: Hydroponic Lettuce TDS (kjkpy2zv7m)
+        3. client_hydrogrownet: HydroGrowNet Batavia Lettuce (g6cm3v3wdp)
     """
     clients_dir.mkdir(parents=True, exist_ok=True)
     gap = window_size + forecast_horizon
 
-    # 1. Aquaponic Lettuce -> 2 non-overlapping chronological clients
+    # 1. Aquaponic Lettuce -> one dataset-level client
     aqua_raw = parse_aquaponic_lettuce(raw_dir / DATASET_REGISTRY["aquaponic_lettuce"].local_filename)
     aqua_canon = resample_to_canonical(aqua_raw, freq=freq, max_ffill_steps=2)
-    mid = len(aqua_canon) // 2
-    aqua_a = aqua_canon.iloc[:mid].reset_index(drop=True)
-    aqua_b = aqua_canon.iloc[mid + gap :].reset_index(drop=True)
 
     # 2. Hydroponic TDS -> 1 client
     tds_raw = parse_hydroponic_tds(raw_dir / DATASET_REGISTRY["hydroponic_tds"].local_filename)
@@ -265,14 +288,24 @@ def prepare_client_partitions(
 
     # 3. HydroGrowNet -> 1 client (1h air + twice-daily water; bounded ffill up to 4 steps = 1h)
     hgn_raw = parse_hydrogrownet(raw_dir / "hydrogrownet")
+    vision_path = raw_dir.parent / "derived" / "hydrogrownet_image_features.csv"
+    hgn_raw = join_hydrogrownet_vision_features(hgn_raw, vision_path)
     hgn_canon = resample_to_canonical(hgn_raw, freq=freq, max_ffill_steps=4)
 
     client_specs = [
-        ("client_aquaponic_a", "Simulated Aquaponic NFT Unit A", "aquaponic_lettuce", "Lettuce (Aquaponic)", aqua_a),
-        ("client_aquaponic_b", "Simulated Aquaponic NFT Unit B", "aquaponic_lettuce", "Lettuce (Aquaponic)", aqua_b),
+        ("client_aquaponic", "Simulated Aquaponic NFT Dataset Client", "aquaponic_lettuce", "Lettuce (Aquaponic)", aqua_canon),
         ("client_hydroponic_tds", "Simulated Hydroponic Lettuce Unit C", "hydroponic_tds", "Lettuce (Hydroponic)", tds_canon),
         ("client_hydrogrownet", "Simulated Batavia NFT Unit D", "hydrogrownet", "Batavia Lettuce (NFT)", hgn_canon),
     ]
+
+    # Keep historical partitions on disk for reproducibility, but exclude the
+    # former aquaponic A/B split from all future global training runs.
+    for retired_id in ("client_aquaponic_a", "client_aquaponic_b"):
+        retired_meta_path = clients_dir / retired_id / "metadata.json"
+        if retired_meta_path.is_file():
+            retired_meta = json.loads(retired_meta_path.read_text(encoding="utf-8"))
+            retired_meta["federated_active"] = False
+            retired_meta_path.write_text(json.dumps(retired_meta, indent=2), encoding="utf-8")
 
     summary: Dict[str, Dict[str, Any]] = {}
     for client_id, display_name, ds_key, crop_type, df_canon in client_specs:
@@ -293,6 +326,7 @@ def prepare_client_partitions(
             "client_id": client_id,
             "display_name": display_name,
             "is_simulated": True,
+            "federated_active": True,
             "dataset_key": ds_key,
             "dataset_doi": DATASET_REGISTRY[ds_key].doi,
             "crop_type": crop_type,
@@ -303,6 +337,11 @@ def prepare_client_partitions(
             "test_rows": len(test_df),
             "leakage_gap_steps": gap,
             "observed_features": observed_features,
+            "vision_features_included": bool(
+                client_id == "client_hydrogrownet"
+                and "plant_green_fraction" in df_canon
+                and float(df_canon["has_plant_green_fraction"].sum()) > 0
+            ),
             "start_timestamp": str(df_canon["timestamp"].min()),
             "end_timestamp": str(df_canon["timestamp"].max()),
         }

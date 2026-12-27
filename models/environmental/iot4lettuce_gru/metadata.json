@@ -1,0 +1,322 @@
+{
+  "task": "IoT4Lettuce environmental four-step hourly GRU forecast",
+  "seed": 17,
+  "selected_round": 5,
+  "training_config": {
+    "rounds": 5,
+    "local_epochs": 3,
+    "batch_size": 32,
+    "learning_rate": 0.001,
+    "proximal_mu": 0.01,
+    "fraction_fit": 1.0
+  },
+  "evaluation_report": "data/reports/iot4lettuce_environmental_results.json",
+  "clients": [
+    "inside_station_1",
+    "inside_station_2",
+    "outside",
+    "par"
+  ],
+  "test_metrics": {
+    "inside_station_1": {
+      "validation_masked_mse": 0.10599806159734726,
+      "validation": {
+        "temperature_c": {
+          "mae": 1.17943,
+          "rmse": 1.94511,
+          "r2": 0.65524,
+          "count": 394
+        },
+        "humidity_pct": {
+          "mae": 3.39473,
+          "rmse": 4.07353,
+          "r2": 0.87608,
+          "count": 394
+        },
+        "par_umol_m2_s": {
+          "mae": null,
+          "rmse": null,
+          "r2": null,
+          "count": 0
+        }
+      },
+      "test_masked_mse": 0.16744562983512878,
+      "test": {
+        "temperature_c": {
+          "mae": 1.22232,
+          "rmse": 2.1769,
+          "r2": 0.71072,
+          "count": 480
+        },
+        "humidity_pct": {
+          "mae": 5.67168,
+          "rmse": 6.91252,
+          "r2": 0.82914,
+          "count": 480
+        },
+        "par_umol_m2_s": {
+          "mae": null,
+          "rmse": null,
+          "r2": null,
+          "count": 0
+        }
+      },
+      "persistence_baseline": {
+        "temperature_c": {
+          "mae": 2.05167,
+          "rmse": 3.83862,
+          "r2": 0.10052,
+          "count": 480
+        },
+        "humidity_pct": {
+          "mae": 5.56479,
+          "rmse": 9.30444,
+          "r2": 0.69044,
+          "count": 480
+        },
+        "par_umol_m2_s": {
+          "mae": null,
+          "rmse": null,
+          "r2": null,
+          "count": 0
+        }
+      },
+      "sequence_counts": {
+        "train": 408,
+        "val": 102,
+        "test": 123
+      }
+    },
+    "inside_station_2": {
+      "validation_masked_mse": 0.0692087858915329,
+      "validation": {
+        "temperature_c": {
+          "mae": 1.04475,
+          "rmse": 1.56427,
+          "r2": 0.50648,
+          "count": 394
+        },
+        "humidity_pct": {
+          "mae": 2.71524,
+          "rmse": 3.35287,
+          "r2": 0.88812,
+          "count": 394
+        },
+        "par_umol_m2_s": {
+          "mae": null,
+          "rmse": null,
+          "r2": null,
+          "count": 0
+        }
+      },
+      "test_masked_mse": 0.152769073843956,
+      "test": {
+        "temperature_c": {
+          "mae": 1.26302,
+          "rmse": 2.10767,
+          "r2": 0.6116,
+          "count": 480
+        },
+        "humidity_pct": {
+          "mae": 5.00279,
+          "rmse": 6.44404,
+          "r2": 0.81108,
+          "count": 480
+        },
+        "par_umol_m2_s": {
+          "mae": null,
+          "rmse": null,
+          "r2": null,
+          "count": 0
+        }
+      },
+      "persistence_baseline": {
+        "temperature_c": {
+          "mae": 1.71004,
+          "rmse": 3.2564,
+          "r2": 0.07286,
+          "count": 480
+        },
+        "humidity_pct": {
+          "mae": 4.78638,
+          "rmse": 8.3799,
+          "r2": 0.68051,
+          "count": 480
+        },
+        "par_umol_m2_s": {
+          "mae": null,
+          "rmse": null,
+          "r2": null,
+          "count": 0
+        }
+      },
+      "sequence_counts": {
+        "train": 674,
+        "val": 102,
+        "test": 123
+      }
+    },
+    "outside": {
+      "validation_masked_mse": 0.39192530512809753,
+      "validation": {
+        "temperature_c": {
+          "mae": 2.6457,
+          "rmse": 3.41865,
+          "r2": -1.24435,
+          "count": 460
+        },
+        "humidity_pct": {
+          "mae": 8.37225,
+          "rmse": 10.07321,
+          "r2": -1.80658,
+          "count": 460
+        },
+        "par_umol_m2_s": {
+          "mae": null,
+          "rmse": null,
+          "r2": null,
+          "count": 0
+        }
+      },
+      "test_masked_mse": 0.2872893810272217,
+      "test": {
+        "temperature_c": {
+          "mae": 1.78335,
+          "rmse": 2.49045,
+          "r2": -0.07999,
+          "count": 468
+        },
+        "humidity_pct": {
+          "mae": 9.21346,
+          "rmse": 10.75093,
+          "r2": 0.64854,
+          "count": 468
+        },
+        "par_umol_m2_s": {
+          "mae": null,
+          "rmse": null,
+          "r2": null,
+          "count": 0
+        }
+      },
+      "persistence_baseline": {
+        "temperature_c": {
+          "mae": 1.11267,
+          "rmse": 1.94345,
+          "r2": 0.34232,
+          "count": 468
+        },
+        "humidity_pct": {
+          "mae": 2.14058,
+          "rmse": 3.62528,
+          "r2": 0.96004,
+          "count": 468
+        },
+        "par_umol_m2_s": {
+          "mae": null,
+          "rmse": null,
+          "r2": null,
+          "count": 0
+        }
+      },
+      "sequence_counts": {
+        "train": 703,
+        "val": 124,
+        "test": 123
+      }
+    },
+    "par": {
+      "validation_masked_mse": 0.4419650137424469,
+      "validation": {
+        "temperature_c": {
+          "mae": null,
+          "rmse": null,
+          "r2": null,
+          "count": 0
+        },
+        "humidity_pct": {
+          "mae": null,
+          "rmse": null,
+          "r2": null,
+          "count": 0
+        },
+        "par_umol_m2_s": {
+          "mae": 69.34348,
+          "rmse": 76.82224,
+          "r2": -0.13469,
+          "count": 124
+        }
+      },
+      "test_masked_mse": 0.5434234142303467,
+      "test": {
+        "temperature_c": {
+          "mae": null,
+          "rmse": null,
+          "r2": null,
+          "count": 0
+        },
+        "humidity_pct": {
+          "mae": null,
+          "rmse": null,
+          "r2": null,
+          "count": 0
+        },
+        "par_umol_m2_s": {
+          "mae": 76.00988,
+          "rmse": 85.18482,
+          "r2": -0.04294,
+          "count": 132
+        }
+      },
+      "persistence_baseline": {
+        "temperature_c": {
+          "mae": null,
+          "rmse": null,
+          "r2": null,
+          "count": 0
+        },
+        "humidity_pct": {
+          "mae": null,
+          "rmse": null,
+          "r2": null,
+          "count": 0
+        },
+        "par_umol_m2_s": {
+          "mae": 38.88031,
+          "rmse": 75.84724,
+          "r2": 0.17318,
+          "count": 132
+        }
+      },
+      "sequence_counts": {
+        "train": 281,
+        "val": 32,
+        "test": 33
+      }
+    }
+  },
+  "model_config": {
+    "input_size": 6,
+    "hidden_size": 64,
+    "num_layers": 2,
+    "horizon": 4,
+    "dropout": 0.15
+  },
+  "target_order": [
+    "temperature_c",
+    "humidity_pct",
+    "par_umol_m2_s"
+  ],
+  "means": [
+    21.487756729125977,
+    64.56683349609375,
+    77.97823333740234
+  ],
+  "stds": [
+    4.726403713226318,
+    19.729564666748047,
+    115.55613708496094
+  ],
+  "window_hours": 12,
+  "forecast_horizon_hours": 4
+}

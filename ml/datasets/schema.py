@@ -13,6 +13,8 @@ CANONICAL_FEATURES: List[str] = [
     "humidity_pct",  # Relative humidity (%)
     "light_lux",     # Light intensity (Lux)
     "co2_ppm",       # Ambient CO2 concentration (ppm)
+    "plant_green_fraction",       # Vision-derived green pixels / image pixels (0..1)
+    "plant_foreground_fraction",  # Vision-derived plant foreground / image pixels (0..1)
 ]
 
 # Explicit binary availability masks (1.0 = genuinely observed, 0.0 = unavailable/missing)
@@ -25,6 +27,8 @@ MASK_FEATURES: List[str] = [
     "has_humidity",
     "has_light",
     "has_co2",
+    "has_plant_green_fraction",
+    "has_plant_foreground_fraction",
 ]
 
 MODEL_INPUT_COLUMNS: List[str] = CANONICAL_FEATURES + MASK_FEATURES
@@ -46,6 +50,8 @@ VALID_BOUNDS: Dict[str, tuple[float, float]] = {
     "humidity_pct": (0.0, 100.0),
     "light_lux": (0.0, 200000.0),
     "co2_ppm": (200.0, 5000.0),
+    "plant_green_fraction": (0.0, 1.0),
+    "plant_foreground_fraction": (0.0, 1.0),
 }
 
 

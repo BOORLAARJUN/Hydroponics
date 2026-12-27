@@ -82,6 +82,30 @@ export interface ForecastResponse {
   predictions: ForecastStep[];
 }
 
+export interface EnvironmentalForecastResponse {
+  stream: string;
+  model_type: string;
+  model_version: string;
+  training_dataset: string;
+  window_hours: number;
+  horizon_hours: number;
+  available_targets: string[];
+  last_timestamp: string;
+  current_observation: {
+    temperature_c: number | null;
+    humidity_pct: number | null;
+    par_umol_m2_s: number | null;
+  };
+  predictions: {
+    step: number;
+    timestamp: string;
+    temperature_c: number | null;
+    humidity_pct: number | null;
+    par_umol_m2_s: number | null;
+  }[];
+  note: string;
+}
+
 export interface RecommendationItem {
   parameter: string;
   action: string;
@@ -102,6 +126,36 @@ export interface OptimizationResponse {
   overall_status: string;
   model_trained: boolean;
   recommendations: RecommendationItem[];
+  cycle_id?: number | null;
+  growth_stage?: string | null;
+  target_basis?: string;
+  outcome_cycles_available?: number;
+  outcome_adaptation?: string;
+}
+
+export interface CropCycle {
+  id: number;
+  client_id: string;
+  crop_type: string;
+  planted_at: string;
+  expected_days: number;
+  target_yield_kg: number | null;
+  current_stage: string;
+  stage_targets: Record<string, Record<string, number>>;
+  status: string;
+  latest_photo: Record<string, any>;
+  harvest: Record<string, any>;
+}
+
+export interface NutrientAction {
+  id: number;
+  client_id: string;
+  cycle_id: number | null;
+  action_type: string;
+  amount_ml: number;
+  reservoir_volume_l: number | null;
+  stock_name: string;
+  created_at: string | null;
 }
 
 export interface FederatedStatus {

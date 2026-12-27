@@ -1,7 +1,10 @@
 import type {
   AnalyticsResponse,
   ClientReadingsResponse,
+  CropCycle,
+  NutrientAction,
   DatasetInfo,
+  EnvironmentalForecastResponse,
   FederatedStatus,
   FeedbackItem,
   ForecastResponse,
@@ -93,7 +96,29 @@ export const api = {
       body: JSON.stringify({ epochs, learning_rate: 0.0005 }),
     }),
   getForecast: (clientId: string) => request<ForecastResponse>(`/forecast/${clientId}`),
+  getEnvironmentalForecast: (stream: string) =>
+    request<EnvironmentalForecastResponse>(`/environmental/forecast?stream=${encodeURIComponent(stream)}`),
   getOptimization: (clientId: string) => request<OptimizationResponse>(`/optimize/${clientId}`),
+  getCropCycles: (clientId: string) => request<CropCycle[]>(`/crop-cycles?client_id=${encodeURIComponent(clientId)}`),
+  createCropCycle: (payload: { client_id: string; crop_type: string; planted_at: string; expected_days: number; target_yield_kg: number | null }) =>
+    request<CropCycle>('/crop-cycles', { method: 'POST', body: JSON.stringify(payload) }),
+  analyzeCropPhoto: (cycleId: number, file: File) => {
+    const body = new FormData();
+    body.append('image', file);
+    return request<Record<string, any>>(`/crop-cycles/${cycleId}/photos`, { method: 'POST', body });
+  },
+  confirmCropStage: (cycleId: number, stage: string) =>
+    request<CropCycle>(`/crop-cycles/${cycleId}/stage`, { method: 'POST', body: JSON.stringify({ stage }) }),
+  updateStageTargets: (cycleId: number, stage: string, targets: Record<string, number>) =>
+    request<CropCycle>(`/crop-cycles/${cycleId}/stage-targets`, { method: 'PUT', body: JSON.stringify({ stage, targets }) }),
+  recordHarvest: (cycleId: number, payload: { yield_kg: number; quality_score: number; actual_days: number; notes: string }) =>
+    request<CropCycle>(`/crop-cycles/${cycleId}/harvest`, { method: 'POST', body: JSON.stringify(payload) }),
+  getNutrientActions: (clientId: string, cycleId?: number) =>
+    request<NutrientAction[]>(`/nutrient-actions?client_id=${encodeURIComponent(clientId)}${cycleId ? `&cycle_id=${cycleId}` : ''}`),
+  recordNutrientAction: (payload: { client_id: string; cycle_id: number | null; action_type: string; amount_ml: number; stock_name: string; stock_concentration: string; reservoir_volume_l: number | null; pre_action: Record<string, number | null>; post_action: Record<string, number | null>; wait_minutes: number | null; notes: string }) =>
+    request('/nutrient-actions', { method: 'POST', body: JSON.stringify(payload) }),
+  getCycleOptimization: (clientId: string, cycleId: number) =>
+    request<OptimizationResponse>(`/optimize/${clientId}?cycle_id=${cycleId}`),
   getFederatedStatus: () => request<FederatedStatus>('/federated/status'),
   getFederatedRounds: () => request<TrainingRoundInfo[]>('/federated/rounds'),
   getModelVersions: () => request<ModelVersionInfo[]>('/federated/models'),

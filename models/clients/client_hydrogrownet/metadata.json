@@ -2,34 +2,34 @@
   "client_id": "client_hydrogrownet",
   "model_type": "federated_local",
   "train_samples": 594,
-  "val_loss": 0.47695520520210266,
+  "val_loss": 0.24537667632102966,
   "val_metrics": {
     "per_target": {
       "tds_ppm": {
-        "mae": 105.6892,
-        "rmse": 131.5011,
-        "r2": -0.8824,
-        "count": 60
+        "mae": 67.7966,
+        "rmse": 75.6531,
+        "r2": 0.3178,
+        "count": 80
       },
       "ph": {
-        "mae": 0.5186,
-        "rmse": 0.6144,
-        "r2": -2.3841,
-        "count": 60
+        "mae": 0.3797,
+        "rmse": 0.4239,
+        "r2": -0.7421,
+        "count": 80
       },
       "ec_ms_cm": {
-        "mae": 0.1389,
-        "rmse": 0.1573,
-        "r2": 0.3264,
-        "count": 60
+        "mae": 0.0971,
+        "rmse": 0.1164,
+        "r2": 0.5963,
+        "count": 80
       }
     },
-    "overall_mae": 35.4489,
-    "overall_rmse": 44.0909,
-    "overall_r2": -0.98
+    "overall_mae": 22.7578,
+    "overall_rmse": 25.3978,
+    "overall_r2": 0.0573
   },
   "model_config": {
-    "input_size": 16,
+    "input_size": 20,
     "hidden_size": 64,
     "num_layers": 2,
     "horizon": 4,

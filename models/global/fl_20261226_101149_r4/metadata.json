@@ -1,0 +1,139 @@
+{
+  "run_id": "fl_20261226_101149",
+  "round": 4,
+  "version": "fl_20261226_101149_r4",
+  "participating_clients": [
+    "client_aquaponic",
+    "client_hydrogrownet",
+    "client_hydroponic_tds"
+  ],
+  "global_test_loss": 2.664837,
+  "global_mae": 58.9175,
+  "global_rmse": 70.2536,
+  "global_r2": 0.1739,
+  "client_train_metrics": {
+    "client_aquaponic": {
+      "client_id": "client_aquaponic",
+      "train_loss": 0.055074,
+      "val_loss": 0.098999,
+      "val_mae": 7.6693,
+      "val_rmse": 9.8841,
+      "val_r2": 0.4526
+    },
+    "client_hydrogrownet": {
+      "client_id": "client_hydrogrownet",
+      "train_loss": 0.439,
+      "val_loss": 0.265501,
+      "val_mae": 22.403,
+      "val_rmse": 25.9396,
+      "val_r2": -0.0511
+    },
+    "client_hydroponic_tds": {
+      "client_id": "client_hydroponic_tds",
+      "train_loss": 0.017841,
+      "val_loss": 0.003674,
+      "val_mae": 13.1679,
+      "val_rmse": 16.6221,
+      "val_r2": 0.9815
+    }
+  },
+  "client_eval_metrics": {
+    "client_aquaponic": {
+      "test_loss": 0.115691,
+      "test_samples": 266,
+      "per_target": {
+        "tds_ppm": {
+          "mae": 22.8258,
+          "rmse": 29.0479,
+          "r2": 0.6192,
+          "count": 1064
+        },
+        "ph": {
+          "mae": 0.2284,
+          "rmse": 0.3274,
+          "r2": 0.5944,
+          "count": 1064
+        },
+        "ec_ms_cm": {
+          "mae": null,
+          "rmse": null,
+          "r2": null,
+          "count": 0
+        }
+      },
+      "overall_mae": 11.5271,
+      "overall_rmse": 14.6876,
+      "overall_r2": 0.6068
+    },
+    "client_hydrogrownet": {
+      "test_loss": 8.811557,
+      "test_samples": 195,
+      "per_target": {
+        "tds_ppm": {
+          "mae": 389.1688,
+          "rmse": 462.7648,
+          "r2": -2.0518,
+          "count": 678
+        },
+        "ph": {
+          "mae": 0.6436,
+          "rmse": 1.0102,
+          "r2": -0.2438,
+          "count": 678
+        },
+        "ec_ms_cm": {
+          "mae": 0.6742,
+          "rmse": 1.0003,
+          "r2": -0.6348,
+          "count": 678
+        }
+      },
+      "overall_mae": 130.1622,
+      "overall_rmse": 154.9251,
+      "overall_r2": -0.9768
+    },
+    "client_hydroponic_tds": {
+      "test_loss": 0.022516,
+      "test_samples": 197,
+      "per_target": {
+        "tds_ppm": {
+          "mae": 35.0632,
+          "rmse": 41.1481,
+          "r2": 0.8918,
+          "count": 788
+        },
+        "ph": {
+          "mae": null,
+          "rmse": null,
+          "r2": null,
+          "count": 0
+        },
+        "ec_ms_cm": {
+          "mae": null,
+          "rmse": null,
+          "r2": null,
+          "count": 0
+        }
+      },
+      "overall_mae": 35.0632,
+      "overall_rmse": 41.1481,
+      "overall_r2": 0.8918
+    }
+  },
+  "hyperparams": {
+    "local_epochs": 3,
+    "batch_size": 32,
+    "learning_rate": 0.001,
+    "proximal_mu": 0.01,
+    "fraction_fit": 1.0
+  },
+  "timestamp": "2026-12-26T10:12:02.834776+00:00",
+  "model_config": {
+    "input_size": 20,
+    "hidden_size": 64,
+    "num_layers": 2,
+    "horizon": 4,
+    "output_size": 3,
+    "dropout": 0.15
+  }
+}

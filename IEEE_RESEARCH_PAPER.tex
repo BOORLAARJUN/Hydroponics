@@ -1,0 +1,188 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+\begin{document}
+
+\title{A Hydroponics Research Prototype for Federated Nutrient and Environmental Forecasting with Rule-Based Recommendations}
+
+\author{\IEEEauthorblockN{1\textsuperscript{st} Reddy Sainsindhutheja}
+\IEEEauthorblockA{\textit{Computer Science and Engineering} \\
+\textit{Vardhaman College of Engineering}\\Shamshabad, India\\thejasindhu@gmail.com}
+\and
+\IEEEauthorblockN{2\textsuperscript{nd} Hansika V}
+\IEEEauthorblockA{\textit{Computer Science and Engineering} \\
+\textit{Vardhaman College of Engineering}\\Shamshabad, India\\hansikareddy258@gmail.com}
+\and
+\IEEEauthorblockN{3\textsuperscript{rd} Arjun Boorla}
+\IEEEauthorblockA{\textit{Computer Science and Engineering} \\
+\textit{Vardhaman College of Engineering}\\Shamshabad, India\\arjunboorla9@gmail.com}
+\and
+\IEEEauthorblockN{4\textsuperscript{th} Bharadwaj Manga}
+\IEEEauthorblockA{\textit{Computer Science and Engineering} \\
+\textit{Vardhaman College of Engineering}\\Shamshabad, India\\bharadwajmanga01@gmail.com}}
+
+\maketitle
+
+\begin{abstract}
+Hydroponic monitoring applications must handle differences in sensor coverage, sampling cadence, and crop-system conditions. This paper describes a software research prototype that combines separate nutrient and greenhouse-environment forecasting pipelines with crop profiles, rule-based recommendations, and operator-facing workflows. The nutrient experiment trains a multi-output gated recurrent unit (GRU) using FedProx across three dataset-level clients and predicts total dissolved solids (TDS), pH, and electrical conductivity (EC) at four 15-minute steps. The independent environmental experiment uses four simulated streams prepared from IoT4Lettuce climate tables and forecasts temperature, relative humidity, and photosynthetically active radiation (PAR) up to four hourly steps. Both experiments use chronological partitions, masked losses, five aggregation rounds, three local epochs per round, and three seeds. Nutrient results vary by client: the hydroponic TDS client obtains MAE $37.94\pm1.56$ ppm and $R^2=0.857\pm0.024$, while HydroGrowNet TDS obtains MAE $345.35\pm20.23$ ppm and $R^2=-1.502\pm0.258$. In the environmental experiment, macro-client temperature MAE is $1.469\pm0.041$ $^\circ$C and humidity MAE is $6.801\pm0.157$ percentage points; PAR MAE is $72.30\pm6.84$ $\mu$mol m$^{-2}$ s$^{-1}$. These findings show task- and dataset-dependent forecasting performance. The software also supports crop-stage confirmation and rule-based target-band advice, but it has no connected farm sensors or dosing pumps, no validated chemical dose-response model, and no evidence of improved yield.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Hydroponics, Internet of Things, federated learning, FedProx, GRU, nutrient forecasting, greenhouse monitoring
+\end{IEEEkeywords}
+
+\section{Introduction}
+Hydroponic production manages plant growth using a circulating or stored nutrient solution. Water-quality variables such as pH, EC, and TDS provide useful operational measurements, while climate variables such as air temperature, humidity, and PAR describe part of the growing environment. Their meaning depends on the production system, sensor calibration, measurement cadence, and crop context. Nutrient monitoring and management therefore require both reliable observations and careful interpretation of sensor data [4], [6], [11], [12].
+
+Many monitoring systems use IoT devices to collect and display measurements [1], [9]. A dashboard can improve visibility, but threshold-triggered alerts respond after a configured boundary is crossed. Forecasts may provide earlier information, although prediction error and domain shift can make an apparently proactive action unsafe. Tree ensembles have been applied to agricultural prediction, including XGBoost and LightGBM [3], [5], [7]; recurrent models can represent sequential measurements where sufficient ordered data are available.
+
+This work documents the current hydroponics software prototype and its saved forecasting experiments. The research question is how a federated GRU performs on chronological held-out observations across heterogeneous dataset-level clients, and how the prototype separates forecasts from crop-profile advice and control-related workflows. The system contains two distinct forecasting tasks: nutrient-solution forecasting on three public dataset clients and environmental forecasting on four streams derived from one IoT4Lettuce experiment. The tasks use different data, schemas, temporal cadences, and targets; their models are not fused.
+
+The contributions are (1) an implemented FastAPI and React application with sensor-data validation, storage, crop profiles, forecast and recommendation workflows; (2) a masked, multi-output nutrient GRU trained through simulated FedProx clients; (3) a separate masked environmental GRU experiment; and (4) client- and target-specific reporting from saved test records. This paper does not claim live farm monitoring, autonomous chemical dosing, or a causal yield improvement.
+
+\section{Related Work}
+Hydroponic nutrient solution management includes maintaining suitable nutrient composition and avoiding damaging concentration shifts [4], [6], [11], [12]. IoT-based systems have demonstrated sensor acquisition and remote monitoring using microcontrollers and wireless communication [1], [9]. Machine-learning studies have considered hydroponic and agricultural measurements [5]. Random forests and gradient-boosted trees are established predictive methods [2], [3], [7]. The current project uses these methods in earlier application experiments, while the saved multi-client nutrient experiment documented here uses a GRU.
+
+Federated optimization is relevant when model updates are computed on separate data partitions. FedProx adds a proximal term to local optimization to limit client drift under heterogeneous data [17]. In this repository, the clients are simulated dataset partitions executed by one backend process. This differs from deployment across independent farms and does not supply secure aggregation or a formal privacy guarantee. Existing hydroponic automation and monitoring publications motivate the integrated software workflow, but they do not establish that the current implementation performs physical dosing or improves harvest outcomes.
+
+\section{System Architecture and Software Implementation}
+The application uses a React frontend, a FastAPI backend, and SQLite persistence. Backend services expose sensor telemetry, forecasts, crop selection and profiles, advice, virtual control, and crop-cycle/yield-feedback operations. Sensor submissions are schema-validated and passed through quality checks; rejected or suspect records can be retained with a quality explanation and excluded from downstream decisions. API availability does not imply that physical sensors are connected: the current project has no deployed sensor network or pump actuation.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.91\textwidth]{assets/project_architecture.png}
+\caption{Implemented software components and research boundary. Nutrient and environmental GRUs are separate tasks; recommendations are rule-based and no physical dosing is demonstrated.}
+\label{fig:architecture}
+\end{figure*}
+
+\subsection{Data Ingestion and Quality Handling}
+The telemetry API accepts timestamped sensor values and checks required fields, numeric types, configured physical ranges, and selected abrupt changes relative to recent accepted observations. Quality flags are used to prevent invalid measurements from silently becoming training or control inputs. Stored data supports application views and downstream forecasting workflows. In a deployed system, sensor identity, calibration, units, reservoir identity, and timestamp alignment would also need to be managed as farm-level provenance.
+
+The repository contains two distinct forecasting data pipelines. Nutrient clients are prepared from aquaponic lettuce water-quality data, a hydroponic lettuce TDS series, and HydroGrowNet of Batavia [14]--[16]. The environmental experiment parses IoT4Lettuce inside-climate, outside-climate, and PAR tables. Two inside stations form separate streams, yielding four streams in total: inside station 1, inside station 2, outside, and PAR. These are streams from one documented experiment, not four independent farms. IoT4Lettuce treatment metadata does not provide a measured nutrient-solution time series; it is therefore used here only for environmental forecasting.
+
+\subsection{Forecast Services}
+The nutrient model is a two-layer GRU with hidden size 64 and dropout 0.15. It receives a 12-step history of ten canonical variables and ten availability masks. Canonical variables include TDS, pH, EC, water and air temperature, humidity, light, CO$_2$, and two image-derived pixel fractions. The output head predicts TDS, pH, and EC at four future 15-minute steps (15 to 60 minutes). Image-derived features are relative pixel proxies, not calibrated leaf-area measurements or verified crop-stage labels. Crop stage is not a GRU input.
+
+The environmental model is a separate two-layer GRU with the same reported hidden size and dropout. It uses a 12-hour input window and predicts four hourly steps for temperature, humidity, and PAR. Its observed input/target availability varies by stream; masked losses ensure that absent targets do not receive fabricated labels. The environmental GRU is not fused with the nutrient GRU or used by the nutrient optimizer.
+
+\subsection{Crop, Recommendation, and Feedback Workflows}
+The photo workflow uses a green-pixel heuristic as a visual cue. An operator confirms the crop stage; the stage selects configured crop-specific target bands. The optimizer evaluates current or forecast solution readings against these bands and creates rule-based advice or virtual-control actions subject to software limits. Since stock concentration, validated dose response, and reservoir volume are not configured as a complete chemical model, the application cannot calculate a validated nutrient dose. No relay or pump is connected.
+
+Crop-cycle feedback can be recorded and reviewed. The current feedback implementation applies weighted outcomes to editable crop target-band profiles after a minimum of three same-client/crop outcomes. It does not train either GRU, learn an action-to-solution response, or establish that changing a target caused a yield outcome. Its yield-related values are supervisory profile adjustments or proxies, not measured yield-prediction performance.
+
+\section{Methodology}
+\subsection{Nutrient Data and Preprocessing}
+One client is assigned to each nutrient source. The aquaponic client contains TDS, pH, and water temperature; the hydroponic TDS client contains TDS only; and HydroGrowNet contributes TDS, pH, EC, environment fields, and sampled image proxies. Resampled row counts are 1,898 (1,306/279/281 train/validation/test) for aquaponic, 1,440 (985/211/212) for hydroponic TDS, and 8,482 (5,915/1,267/1,268) for HydroGrowNet. Client windows are separated chronologically with a 16-step gap between partitions. Bounded forward filling is used in the nutrient preparation pipeline, while out-of-range values are marked invalid. Normalization statistics are computed from training data only.
+
+For HydroGrowNet, 5,012 sampled image segments were aggregated into 598 timestamp buckets and joined to nearby sensor records within 30 minutes. These image features are included as auxiliary inputs only. Each canonical variable has an availability mask; missing observations remain distinguishable from measured zero values. The target loss is computed only where the corresponding target is observed.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{assets/client_partitions.png}
+\caption{Chronological train, validation, and test row counts for the nutrient dataset clients.}
+\label{fig:partitions}
+\end{figure}
+
+\subsection{Environmental Data and Preprocessing}
+The environmental pipeline uses the inside, outside, and PAR climate CSV tables from the IoT4Lettuce data folder. It hourly aggregates the selected climate inputs, creates separate inside-station, outside, and PAR streams, and masks out-of-range values. The source tables contain irregular observations; the documented environmental pipeline does not impute missing values. Each stream is split chronologically with a 16-hour gap. The resulting hourly data counts are 1,024 rows for each inside station, 1,032 outside rows, and 423 PAR rows. The total source experiment remains a single greenhouse study; stream count is not treated as farm replication.
+
+\subsection{Training and Evaluation}
+Both GRU experiments use five federated communication rounds, three local epochs per round, batch size 32, learning rate 0.001, FedProx $\mu=0.01$, and full client participation. Three initialization seeds (17, 29, and 41) are used. Local training minimizes masked mean-squared error plus a proximal penalty:
+\begin{equation}
+L_k(w)=L_{\mathrm{masked},k}(w)+\frac{\mu}{2}\|w-w_t\|_2^2,
+\end{equation}
+where $w_t$ denotes the received global weights. The server aggregates local parameters weighted by local training-sequence counts. Each final-round model is evaluated on fixed chronological client test partitions.
+
+For each target, mean absolute error (MAE), root mean squared error (RMSE), and coefficient of determination ($R^2$) are reported:
+\begin{align}
+\mathrm{MAE}&=\frac{1}{n}\sum_{i=1}^{n}|y_i-\hat{y}_i|,\\
+\mathrm{RMSE}&=\sqrt{\frac{1}{n}\sum_{i=1}^{n}(y_i-\hat{y}_i)^2},\\
+R^2&=1-\frac{\sum_i(y_i-\hat{y}_i)^2}{\sum_i(y_i-\bar{y})^2}.
+\end{align}
+Reported means and standard deviations are across three seeds on the same fixed test partitions, not confidence intervals over independent farms. Overlapping windows also mean that forecast values are not independent samples. The environmental report includes a persistence baseline; the nutrient experiment has no matched local-only, centralized, FedAvg, or persistence comparison.
+
+\section{Results}
+\subsection{Nutrient Forecasting}
+Table~\ref{tab:nutrient} reports final-round metrics for targets observed by each client. Units are kept separate. The hydroponic TDS-only client achieved the highest TDS $R^2$ of 0.857. HydroGrowNet TDS had a substantially higher MAE and negative $R^2$. Aquaponic pH performance was positive by $R^2$, while HydroGrowNet pH and EC $R^2$ values were negative. A negative $R^2$ indicates greater squared error than predicting the test-set mean.
+
+\begin{table*}[!t]
+\caption{Nutrient Forecast Test Metrics (Mean $\pm$ SD Across Three Seeds)}
+\label{tab:nutrient}
+\centering
+\footnotesize
+\begin{tabular}{llrrrr}
+\hline
+Client & Target & Values/seed & MAE & RMSE & $R^2$\\
+\hline
+Aquaponic & TDS (ppm) & 1,064 & $26.822\pm5.497$ & $33.754\pm4.994$ & $0.478\pm0.156$\\
+Aquaponic & pH & 1,064 & $0.232\pm0.009$ & $0.333\pm0.010$ & $0.579\pm0.026$\\
+Hydroponic TDS & TDS (ppm) & 788 & $37.938\pm1.557$ & $47.227\pm3.890$ & $0.857\pm0.024$\\
+HydroGrowNet & TDS (ppm) & 678 & $345.352\pm20.234$ & $418.627\pm21.581$ & $-1.502\pm0.258$\\
+HydroGrowNet & pH & 678 & $0.622\pm0.042$ & $0.985\pm0.032$ & $-0.184\pm0.077$\\
+HydroGrowNet & EC (mS/cm) & 678 & $0.643\pm0.006$ & $0.975\pm0.006$ & $-0.554\pm0.018$\\
+\hline
+\end{tabular}
+\end{table*}
+
+\subsection{Environmental Forecasting}
+Across environmental clients and seeds, temperature MAE was $1.469\pm0.041$ $^\circ$C, RMSE $2.253\pm0.021$ $^\circ$C, and $R^2=0.413\pm0.003$. Humidity MAE was $6.801\pm0.157$ percentage points, RMSE $8.176\pm0.168$, and $R^2=0.752\pm0.011$. PAR MAE was $72.30\pm6.84$ $\mu$mol m$^{-2}$ s$^{-1}$, RMSE $86.33\pm1.27$, and $R^2=-0.071\pm0.032$. Against persistence, the GRU improved macro-client temperature MAE and RMSE, but humidity MAE and PAR error were worse; humidity $R^2$ was slightly lower and PAR $R^2$ was lower. Therefore the environmental results do not support a general claim that the GRU outperforms persistence across targets.
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.91\textwidth]{assets/environmental_error_comparison.png}
+\caption{Macro-client environmental MAE and RMSE for the GRU and persistence baseline. Each target panel has its own scale and physical unit.}
+\label{fig:environmental}
+\end{figure*}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.94\textwidth]{assets/nutrient_r2_panels.png}
+\caption{Nutrient forecast test \(R^2\) by target and client. Panels include only observed target/client pairs; error bars show standard deviation across three seeds.}
+\label{fig:nutrient_r2}
+\end{figure*}
+
+\section{Discussion}
+The saved experiments show that the project can train and evaluate federated GRUs for separate nutrient and environmental tasks. Nutrient performance is strongly dataset-dependent: the positive score on the hydroponic TDS client does not transfer to HydroGrowNet chemistry. Environmental performance also depends on target: temperature improves over the persistence baseline on the macro-client summary, while humidity and PAR do not. These comparisons are descriptive because only the environmental experiment includes a persistence baseline and no external farm holdout was evaluated.
+
+The application integrates APIs, forecasts, crop profiles, target-band recommendations, a simple photo cue, and feedback workflows. This integration is a software capability, not evidence of closed-loop control. The current rule-based optimizer can compare measurements to configured target bands, but a validated physical dose requires reservoir volume, stock composition and concentration, calibrated pump delivery, mixing behavior, and measured post-dose response. These data and hardware integrations are not present. Likewise, a profile change based on recorded harvest feedback is not proof of improved yield. No physical or causal outcome claim follows from forecast metrics.
+
+\section{Limitations and Threats to Validity}
+First, nutrient clients are public dataset partitions simulated in one backend process, not independent farms. The environmental streams are all derived from one IoT4Lettuce experiment. Second, source datasets differ in crop/system, measurement coverage, cadence, and target range. Third, HydroGrowNet chemistry is sparse relative to environmental data, and bounded forward filling can make resampled windows dependent. Fourth, the four-step nutrient and environmental horizons are distinct tasks and should not be generalized to 12- or 24-hour prediction. Fifth, the nutrient study lacks matched baselines, and the environmental persistence comparison shows mixed results. Sixth, no connected sensors, actuators, calibrated dose response, prospective crop-cycle evaluation, or independent yield measurements were used. Seventh, three seeds on fixed partitions do not quantify uncertainty across farms. Eighth, image-derived pixel features are not validated phenotyping measurements. Finally, the source IoT4Lettuce data directory has no verified license record in this repository; reuse and redistribution rights require checking with the source record.
+
+\section{Future Scope}
+Future work should validate both forecasting pipelines on additional farms and complete crop cycles, using farm-level holdouts and matched persistence, local-only, centralized, and federated baselines. Synchronized observations with calibration, timestamps, and missing-data metadata are needed before combining nutrient and climate tasks. The photo heuristic should be evaluated against labeled growth-stage images, while recommendations should first be assessed in shadow mode. Any physical dosing study requires calibrated sensors and pumps, known reservoir volume and stock concentration, post-dose measurements, and bench-tested safety interlocks. Prospective crop-cycle trials should measure harvest outcomes before attributing yield changes to target adjustments. Farm-level federation should also add model validation, rollback, and a defined privacy threat model.
+
+\section{Conclusion}
+This paper presents a software prototype with separate federated nutrient and environmental GRU experiments, application-level crop workflows, and rule-based target-band recommendations. The nutrient model forecasts TDS, pH, and EC for up to one hour on three simulated dataset clients. The environmental model forecasts temperature, humidity, and PAR for up to four hours on four streams from one experiment. Results are uneven across clients and targets, and persistence remains stronger for some environmental outcomes. The implemented project demonstrates research and software workflows, not a deployed autonomous hydroponic controller. It does not establish generalized farm forecasting, validated nutrient dosing, privacy guarantees, or yield improvement.
+
+\section*{Data and Code Availability}
+Nutrient partitions and the saved three-seed report are under \texttt{data/clients/} and \texttt{data/reports/three\_dataset\_federated\_results.json}. The nutrient runner is \texttt{scripts/run\_three\_dataset\_federated\_experiment.py}. Environmental metrics are in \texttt{data/reports/iot4lettuce\_environmental\_results.json}; the runner is \texttt{scripts/train\_iot4lettuce\_environmental\_gru.py}. The IoT4Lettuce raw folder is retained locally. Dataset terms and licensing should be checked before external redistribution.
+
+\begin{thebibliography}{00}
+\bibitem{b1} Abu Sneineh, Anees, and Arafat AA Shabaneh. 2023. "Design of a Smart Hydroponics Monitoring System Using an ESP32 Microcontroller and the Internet of Things." *MethodsX* 11: 102401. https://doi.org/10.1016/j.mex.2023.102401.
+\bibitem{b1} Breiman, Leo. 2001. "Random Forests." *Machine Learning* 45 (1): 5–32. https://doi.org/10.1023/A:1010933404324.
+\bibitem{b1} Chen, Tianqi, and Carlos Guestrin. 2016. "XGBoost: A Scalable Tree Boosting System." In *Proceedings of the 22nd ACM SIGKDD International Conference on Knowledge Discovery and Data Mining*, 785–794. New York: ACM. https://doi.org/10.1145/2939672.2939785.
+\bibitem{b1} Fathidarehnijeh, Elham, Muhammad Nadeem, Mumtaz Cheema, Raymond Thomas, Mano Krishnapillai, and Lakshman Galagedara. 2023. "Current Perspective on Nutrient Solution Management Strategies to Improve the Nutrient and Water Use Efficiency in Hydroponic Systems." *Canadian Journal of Plant Science* 104 (2): 88–102. https://doi.org/10.1139/cjps-2023-0044.
+\bibitem{b1} Idoje, Godwin, Christos Mouroutoglou, Tasos Dagiuklas, Anastasios Kotsiras, Iqbal Muddesar, and Panagiotis Alefragkis. 2023. "Comparative Analysis of Data Using Machine Learning Algorithms: A Hydroponics System Use Case." *Smart Agricultural Technology* 4: 100207. https://doi.org/10.1016/j.atech.2023.100207.
+\bibitem{b1} Jones, J. Benton. 2016. *Hydroponics: A Practical Guide for the Soilless Grower*. Boca Raton, FL: CRC Press.
+\bibitem{b1} Ke, Guolin, Qi Meng, Thomas Finley, Taifeng Wang, Wei Chen, Weidong Ma, Qiwei Ye, and Tie-Yan Liu. 2017. "LightGBM: A Highly Efficient Gradient Boosting Decision Tree." In *Advances in Neural Information Processing Systems (NeurIPS)*, 30: 3146–3154.
+\bibitem{b1} Maas, Eugene V., and Glenn J. Hoffman. 1977. "Crop Salt Tolerance—Current Assessment." *Journal of the Irrigation and Drainage Division* 103 (2): 115–134.
+\bibitem{b1} Montaño-Blacio, Manuel, Jorge González-Escarabay, Óscar Jiménez-Sarango, Leydi Mingo-Morocho, and César Carrión-Aguirre. 2023. "Design and Deployment of an IoT-Based Monitoring System for Hydroponic Crops." *Ingenius. Revista de Ciencia y Tecnología* 30: 9–18. https://doi.org/10.17163/ings.n30.2023.01.
+\bibitem{b1} Rahmadi, Lendy, and Ridwan Sanjaya. 2026. "Systematic Literature Review on Hydroponic Automation Models: IoT and Machine Learning Approaches." *JOIV: International Journal on Informatics Visualization* 10 (2): 543–555. http://dx.doi.org/10.62527/joiv.10.2.2227.
+\bibitem{b1} Resh, Howard M. 2022. *Hydroponic Food Production: A Definitive Guidebook for the Advanced Home Gardener and the Commercial Hydroponic Grower*. 8th ed. Boca Raton, FL: CRC Press.
+\bibitem{b1} Sulaiman, Hamdan, Ahmad Anas Yusof, and Mohd Khairi Mohamed Nor. 2025. "Automated Hydroponic Nutrient Dosing System: A Scoping Review of pH and Electrical Conductivity Dosing Frameworks." *AgriEngineering* 7 (2): 43. https://doi.org/10.3390/agriengineering7020043.
+\bibitem{b1} van Genuchten, Martinus Th. 1987. "A Numerical Model for Water and Solute Movement in and Below the Root Zone." Research Report No. 121. Riverside, CA: U.S. Salinity Laboratory, Agricultural Research Service, U.S. Department of Agriculture.
+\bibitem{d_aqua} Water Quality Parameters for Lettuce Aquaponic System using IoT Sensors. Mendeley Data, version 1. https://doi.org/10.17632/447dppnf9h.1.
+\bibitem{d_tds} Hydroponic Lettuce TDS Time-Series Dataset. Mendeley Data, version 1. https://doi.org/10.17632/kjkpy2zv7m.1.
+\bibitem{d_hgn} HydroGrowNet of Batavia Dataset. Mendeley Data, version 5. https://doi.org/10.17632/g6cm3v3wdp.5.
+\bibitem{fedprox} Li, Tian, Anit Kumar Sahu, Manzil Zaheer, Maziar Sanjabi, Ameet Talwalkar, and Virginia Smith. 2020. "Federated Optimization in Heterogeneous Networks." In \emph{Proceedings of the 3rd MLSys Conference}, 429–450.
+\end{thebibliography}
+
+\end{document}
+

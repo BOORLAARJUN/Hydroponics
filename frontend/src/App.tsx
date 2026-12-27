@@ -4,6 +4,8 @@ import {
   AlertTriangle,
   BarChart3,
   CheckCircle2,
+  CloudSun,
+  Camera,
   Cpu,
   Database,
   Droplets,
@@ -36,13 +38,16 @@ import { LoginModal } from './components/LoginModal';
 import type {
   AnalyticsResponse,
   ClientReadingsResponse,
+  CropCycle,
   DatasetInfo,
+  EnvironmentalForecastResponse,
   FederatedStatus,
   FeedbackItem,
   ForecastResponse,
   HealthStatus,
   HydroponicClientInfo,
   ModelVersionInfo,
+  NutrientAction,
   OptimizationResponse,
   SystemSettingsData,
   TrainingRoundInfo,
@@ -53,7 +58,9 @@ type TabKey =
   | 'systems'
   | 'monitoring'
   | 'forecasting'
+  | 'environment'
   | 'optimization'
+  | 'cropcycle'
   | 'federated'
   | 'feedback'
   | 'analytics'
@@ -64,7 +71,9 @@ const NAV_ITEMS: { key: TabKey; label: string; icon: React.ReactNode }[] = [
   { key: 'systems', label: 'Hydroponic Systems', icon: <Cpu className="w-4 h-4" /> },
   { key: 'monitoring', label: 'Live Monitoring', icon: <Activity className="w-4 h-4" /> },
   { key: 'forecasting', label: 'AI Forecasting', icon: <TrendingUp className="w-4 h-4" /> },
+  { key: 'environment', label: 'Climate Forecast', icon: <CloudSun className="w-4 h-4" /> },
   { key: 'optimization', label: 'Nutrient Optimization', icon: <FlaskConical className="w-4 h-4" /> },
+  { key: 'cropcycle', label: 'Crop Cycle & Yield', icon: <Camera className="w-4 h-4" /> },
   { key: 'federated', label: 'Federated Learning', icon: <GitBranch className="w-4 h-4" /> },
   { key: 'feedback', label: 'Feedback', icon: <MessageSquarePlus className="w-4 h-4" /> },
   { key: 'analytics', label: 'Analytics', icon: <BarChart3 className="w-4 h-4" /> },
@@ -83,7 +92,19 @@ export default function App() {
   const [clients, setClients] = useState<HydroponicClientInfo[]>([]);
   const [readings, setReadings] = useState<ClientReadingsResponse | null>(null);
   const [forecast, setForecast] = useState<ForecastResponse | null>(null);
+  const [environmentForecast, setEnvironmentForecast] = useState<EnvironmentalForecastResponse | null>(null);
+  const [environmentStream, setEnvironmentStream] = useState('inside_station_1');
+  const [environmentError, setEnvironmentError] = useState<string | null>(null);
   const [optimization, setOptimization] = useState<OptimizationResponse | null>(null);
+  const [cropCycles, setCropCycles] = useState<CropCycle[]>([]);
+  const [nutrientActions, setNutrientActions] = useState<NutrientAction[]>([]);
+  const [selectedCycleId, setSelectedCycleId] = useState<number | null>(null);
+  const [cycleOptimization, setCycleOptimization] = useState<OptimizationResponse | null>(null);
+  const [photoAnalysis, setPhotoAnalysis] = useState<Record<string, any> | null>(null);
+  const [cycleForm, setCycleForm] = useState({ crop_type: 'Lettuce (Hydroponic)', planted_at: new Date().toISOString().slice(0, 10), expected_days: 35, target_yield_kg: '' });
+  const [harvestForm, setHarvestForm] = useState({ yield_kg: '', quality_score: '3', actual_days: '35', notes: '' });
+  const [stageTargetsForm, setStageTargetsForm] = useState({ tds_min: '', tds_max: '', ph_min: '', ph_max: '', ec_min: '', ec_max: '' });
+  const [actionForm, setActionForm] = useState({ action_type: 'combined_nutrient', amount_ml: '', stock_name: '', stock_concentration: '', reservoir_volume_l: '', pre_ph: '', pre_ec: '', post_ph: '', post_ec: '', wait_minutes: '', notes: '' });
   const [flStatus, setFlStatus] = useState<FederatedStatus | null>(null);
   const [flRounds, setFlRounds] = useState<TrainingRoundInfo[]>([]);
   const [modelVersions, setModelVersions] = useState<ModelVersionInfo[]>([]);
@@ -173,6 +194,45 @@ export default function App() {
   useEffect(() => {
     loadClientSpecific();
   }, [loadClientSpecific]);
+
+  useEffect(() => {
+    if (!user || !selectedClient) return;
+    api.getCropCycles(selectedClient).then((rows) => {
+      setCropCycles(rows);
+      setSelectedCycleId((current) => current && rows.some((row) => row.id === current) ? current : rows.find((row) => row.status === 'active')?.id ?? rows[0]?.id ?? null);
+    }).catch(() => setCropCycles([]));
+  }, [user, selectedClient]);
+
+  useEffect(() => {
+    const clientCrop = clients.find((client) => client.client_id === selectedClient)?.crop_type;
+    if (clientCrop) setCycleForm((form) => ({ ...form, crop_type: clientCrop }));
+  }, [clients, selectedClient]);
+
+  useEffect(() => {
+    if (!selectedCycleId) { setCycleOptimization(null); return; }
+    api.getCycleOptimization(selectedClient, selectedCycleId).then(setCycleOptimization).catch(() => setCycleOptimization(null));
+  }, [selectedClient, selectedCycleId, cropCycles]);
+
+  useEffect(() => {
+    const cycle = cropCycles.find((row) => row.id === selectedCycleId);
+    const profile = cycle?.stage_targets?.[cycle.current_stage];
+    if (profile) setStageTargetsForm({ tds_min: String(profile.tds_min), tds_max: String(profile.tds_max), ph_min: String(profile.ph_min), ph_max: String(profile.ph_max), ec_min: String(profile.ec_min), ec_max: String(profile.ec_max) });
+  }, [cropCycles, selectedCycleId]);
+
+  useEffect(() => {
+    if (!user || !selectedClient || !selectedCycleId) { setNutrientActions([]); return; }
+    api.getNutrientActions(selectedClient, selectedCycleId).then(setNutrientActions).catch(() => setNutrientActions([]));
+  }, [user, selectedClient, selectedCycleId]);
+
+  useEffect(() => {
+    if (!user || activeTab !== 'environment') return;
+    api.getEnvironmentalForecast(environmentStream)
+      .then((result) => {
+        setEnvironmentForecast(result);
+        setEnvironmentError(null);
+      })
+      .catch((err) => setEnvironmentError(err instanceof Error ? err.message : 'Climate forecast unavailable'));
+  }, [user, activeTab, environmentStream]);
 
   // Poll when FL training is in progress
   useEffect(() => {
@@ -264,6 +324,76 @@ export default function App() {
     }
   };
 
+  const handleCreateCycle = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const row = await api.createCropCycle({ client_id: selectedClient, crop_type: cycleForm.crop_type,
+        planted_at: cycleForm.planted_at, expected_days: Number(cycleForm.expected_days),
+        target_yield_kg: cycleForm.target_yield_kg ? Number(cycleForm.target_yield_kg) : null });
+      setCropCycles((current) => [row, ...current]);
+      setSelectedCycleId(row.id);
+      setActionMsg(`Crop cycle #${row.id} created with editable starter stage targets.`);
+    } catch (err) { setErrorMsg(err instanceof Error ? err.message : 'Could not create crop cycle'); }
+  };
+
+  const handleAnalyzePhoto = async (file?: File) => {
+    if (!file || !selectedCycleId) return;
+    try {
+      const result = await api.analyzeCropPhoto(selectedCycleId, file);
+      setPhotoAnalysis(result);
+      setActionMsg('Photo analyzed. Review the low-confidence stage suggestion and confirm the actual stage.');
+    } catch (err) { setErrorMsg(err instanceof Error ? err.message : 'Photo analysis failed'); }
+  };
+
+  const handleConfirmStage = async (stage: string) => {
+    if (!selectedCycleId) return;
+    try {
+      const updated = await api.confirmCropStage(selectedCycleId, stage);
+      setCropCycles((rows) => rows.map((row) => row.id === updated.id ? updated : row));
+      setActionMsg(`Stage confirmed as ${stage}; stage targets now drive this cycle's optimization.`);
+    } catch (err) { setErrorMsg(err instanceof Error ? err.message : 'Could not update growth stage'); }
+  };
+
+  const handleSaveStageTargets = async () => {
+    const cycle = cropCycles.find((row) => row.id === selectedCycleId);
+    if (!cycle) return;
+    try {
+      const updated = await api.updateStageTargets(cycle.id, cycle.current_stage, Object.fromEntries(Object.entries(stageTargetsForm).map(([key, value]) => [key, Number(value)])));
+      setCropCycles((rows) => rows.map((row) => row.id === updated.id ? updated : row));
+      setActionMsg(`Saved ${cycle.current_stage} target band. Future harvest feedback can weight this profile.`);
+    } catch (err) { setErrorMsg(err instanceof Error ? err.message : 'Could not save stage targets'); }
+  };
+
+  const handleRecordNutrientAction = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedCycleId) return;
+    const numeric = (value: string) => value === '' ? null : Number(value);
+    try {
+      await api.recordNutrientAction({
+        client_id: selectedClient, cycle_id: selectedCycleId, action_type: actionForm.action_type,
+        amount_ml: Number(actionForm.amount_ml), stock_name: actionForm.stock_name,
+        stock_concentration: actionForm.stock_concentration,
+        reservoir_volume_l: numeric(actionForm.reservoir_volume_l),
+        pre_action: { ph: numeric(actionForm.pre_ph), ec_ms_cm: numeric(actionForm.pre_ec) },
+        post_action: { ph: numeric(actionForm.post_ph), ec_ms_cm: numeric(actionForm.post_ec) },
+        wait_minutes: actionForm.wait_minutes ? Number(actionForm.wait_minutes) : null, notes: actionForm.notes,
+      });
+      setNutrientActions(await api.getNutrientActions(selectedClient, selectedCycleId));
+      setActionMsg('Operator action and before/after readings saved. No equipment was triggered.');
+      setActionForm({ ...actionForm, amount_ml: '', pre_ph: '', pre_ec: '', post_ph: '', post_ec: '', notes: '' });
+    } catch (err) { setErrorMsg(err instanceof Error ? err.message : 'Could not save nutrient action'); }
+  };
+
+  const handleHarvest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedCycleId) return;
+    try {
+      const updated = await api.recordHarvest(selectedCycleId, { yield_kg: Number(harvestForm.yield_kg), quality_score: Number(harvestForm.quality_score), actual_days: Number(harvestForm.actual_days), notes: harvestForm.notes });
+      setCropCycles((rows) => rows.map((row) => row.id === updated.id ? updated : row));
+      setActionMsg(`Harvest outcome saved (score ${updated.harvest.outcome_score}). It can inform later recommendations after three same-crop outcomes.`);
+    } catch (err) { setErrorMsg(err instanceof Error ? err.message : 'Could not save harvest feedback'); }
+  };
+
   const activeClientObj = clients.find((c) => c.client_id === selectedClient);
 
   return (
@@ -324,7 +454,7 @@ export default function App() {
             </h2>
             <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs bg-amber-500/10 text-amber-300 border border-amber-500/30">
               <Info className="w-3.5 h-3.5" />
-              Simulated Clients (Public Mendeley Datasets)
+              Offline Dataset Simulation
             </span>
           </div>
 
@@ -439,7 +569,7 @@ export default function App() {
                 </div>
 
                 <div className="bg-slate-900 border border-slate-800 rounded-xl p-5">
-                  <h3 className="font-semibold text-white mb-3">Public Dataset Provenance (CC BY 4.0)</h3>
+                  <h3 className="font-semibold text-white mb-3">Dataset Inventory and Provenance</h3>
                   <div className="space-y-3">
                     {datasets.map((d) => (
                       <div key={d.key} className="p-3 rounded-lg bg-slate-950 border border-slate-800 text-xs">
@@ -449,6 +579,7 @@ export default function App() {
                         </div>
                         <div className="text-slate-400 mt-1">DOI: {d.doi} · License: {d.license_name}</div>
                         <div className="text-slate-400 mt-1">Features: {d.available_features.join(', ')}</div>
+                        {d.limitations && <div className="text-amber-300 mt-1">{d.limitations}</div>}
                       </div>
                     ))}
                   </div>
@@ -572,6 +703,70 @@ export default function App() {
             </div>
           )}
 
+          {activeTab === 'environment' && (
+            <div className="space-y-5">
+              <div className="bg-slate-900 border border-slate-800 rounded-xl p-5">
+                <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+                  <div>
+                    <h3 className="font-semibold text-white">IoT4Lettuce Climate Forecast</h3>
+                    <p className="text-xs text-slate-400 mt-1">Federated GRU simulation · next four hourly steps · historical dataset replay, not live hardware</p>
+                  </div>
+                  <select
+                    value={environmentStream}
+                    onChange={(event) => setEnvironmentStream(event.target.value)}
+                    className="bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"
+                  >
+                    <option value="inside_station_1">Inside station 1</option>
+                    <option value="inside_station_2">Inside station 2</option>
+                    <option value="outside">Outside station</option>
+                    <option value="par">PAR sensor</option>
+                  </select>
+                </div>
+                {environmentError ? (
+                  <div className="text-sm text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-lg p-4">{environmentError}</div>
+                ) : environmentForecast ? (
+                  <>
+                    <p className="text-xs text-slate-400 mb-4">
+                      Model {environmentForecast.model_version} · latest source reading {new Date(environmentForecast.last_timestamp).toLocaleString()}
+                    </p>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-5">
+                      {[
+                        ['Temperature', environmentForecast.current_observation.temperature_c, '°C'],
+                        ['Humidity', environmentForecast.current_observation.humidity_pct, '%'],
+                        ['PAR', environmentForecast.current_observation.par_umol_m2_s, 'µmol m⁻² s⁻¹'],
+                      ].map(([label, value, unit]) => (
+                        <div key={String(label)} className="bg-slate-950 border border-slate-800 rounded-lg p-4">
+                          <div className="text-xs text-slate-400">Latest {label}</div>
+                          <div className="text-xl font-semibold text-white mt-1">
+                            {value == null ? 'Not measured in this stream' : `${Number(value).toFixed(2)} ${unit}`}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-sm">
+                        <thead className="text-slate-400 border-b border-slate-800">
+                          <tr><th className="text-left py-2">Forecast time</th><th className="text-right">Temperature °C</th><th className="text-right">Humidity %</th><th className="text-right">PAR µmol m⁻² s⁻¹</th></tr>
+                        </thead>
+                        <tbody>
+                          {environmentForecast.predictions.map((row) => (
+                            <tr key={row.step} className="border-b border-slate-800/70">
+                              <td className="py-3 text-slate-300">{new Date(row.timestamp).toLocaleString()}</td>
+                              <td className="text-right">{row.temperature_c == null ? '—' : row.temperature_c.toFixed(2)}</td>
+                              <td className="text-right">{row.humidity_pct == null ? '—' : row.humidity_pct.toFixed(2)}</td>
+                              <td className="text-right">{row.par_umol_m2_s == null ? '—' : row.par_umol_m2_s.toFixed(2)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <p className="text-xs text-slate-400 mt-4">{environmentForecast.note}</p>
+                  </>
+                ) : <div className="text-sm text-slate-400">Loading climate forecast…</div>}
+              </div>
+            </div>
+          )}
+
           {/* 5. NUTRIENT OPTIMIZATION */}
           {activeTab === 'optimization' && (
             <div className="space-y-4">
@@ -613,6 +808,87 @@ export default function App() {
                   </ul>
                 </div>
               ))}
+            </div>
+          )}
+
+          {activeTab === 'cropcycle' && (
+            <div className="space-y-5">
+              <div className="bg-slate-900 border border-slate-800 rounded-xl p-5">
+                <h3 className="font-semibold text-white">Start a crop cycle</h3>
+                <p className="text-xs text-slate-400 mt-1">Stage targets are starter profiles based on the configured crop range. Review them for your cultivar and growing method.</p>
+                <form onSubmit={handleCreateCycle} className="grid grid-cols-1 md:grid-cols-5 gap-3 mt-4">
+                  <input aria-label="Crop type" value={cycleForm.crop_type} onChange={(e) => setCycleForm({ ...cycleForm, crop_type: e.target.value })} className="px-3 py-2 rounded bg-slate-950 border border-slate-700 text-sm text-white" placeholder="Crop type" />
+                  <input aria-label="Planting date" type="date" value={cycleForm.planted_at} onChange={(e) => setCycleForm({ ...cycleForm, planted_at: e.target.value })} className="px-3 py-2 rounded bg-slate-950 border border-slate-700 text-sm text-white" />
+                  <input aria-label="Expected days" type="number" min={1} value={cycleForm.expected_days} onChange={(e) => setCycleForm({ ...cycleForm, expected_days: Number(e.target.value) })} className="px-3 py-2 rounded bg-slate-950 border border-slate-700 text-sm text-white" placeholder="Expected days" />
+                  <input aria-label="Target yield kilograms" type="number" min={0.1} step="0.1" value={cycleForm.target_yield_kg} onChange={(e) => setCycleForm({ ...cycleForm, target_yield_kg: e.target.value })} className="px-3 py-2 rounded bg-slate-950 border border-slate-700 text-sm text-white" placeholder="Target yield kg" />
+                  <button className="px-3 py-2 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium">Create cycle</button>
+                </form>
+              </div>
+
+              <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div><h3 className="font-semibold text-white">Cycle review and plant photo</h3><p className="text-xs text-slate-400 mt-1">Photo analysis is a low-confidence green-pixel heuristic. Confirm the stage yourself before it changes nutrient target bands.</p></div>
+                  <select value={selectedCycleId ?? ''} onChange={(e) => { setSelectedCycleId(e.target.value ? Number(e.target.value) : null); setPhotoAnalysis(null); }} className="px-3 py-2 rounded bg-slate-950 border border-slate-700 text-sm text-white">
+                    <option value="">Select a crop cycle</option>
+                    {cropCycles.map((cycle) => <option key={cycle.id} value={cycle.id}>#{cycle.id} · {cycle.crop_type} · {cycle.current_stage} · {cycle.status}</option>)}
+                  </select>
+                </div>
+                {selectedCycleId && (() => {
+                  const cycle = cropCycles.find((row) => row.id === selectedCycleId);
+                  if (!cycle) return null;
+                  const stage = photoAnalysis?.suggested_stage || cycle.current_stage;
+                  return <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                    <div className="p-4 rounded-lg bg-slate-950 border border-slate-800 space-y-3">
+                      <div className="text-sm text-slate-200">Current stage: <strong className="text-emerald-300">{cycle.current_stage}</strong></div>
+                      <label className="block text-xs text-slate-400">Analyze a plant photo
+                        <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => handleAnalyzePhoto(e.target.files?.[0])} className="block w-full mt-2 text-xs text-slate-300" />
+                      </label>
+                      {photoAnalysis && <div className="text-xs text-slate-300 p-3 rounded bg-slate-900">Suggested stage: <strong>{photoAnalysis.suggested_stage}</strong> · green-pixel fraction {photoAnalysis.plant_green_fraction} · plant foreground fraction {photoAnalysis.plant_foreground_fraction} · confidence {photoAnalysis.confidence}<div className="text-slate-500 mt-1">{photoAnalysis.method}</div></div>}
+                      <div className="flex flex-wrap gap-2">
+                        {['seedling', 'vegetative', 'maturing', 'harvest_ready'].map((s) => <button type="button" key={s} onClick={() => handleConfirmStage(s)} className={`px-2.5 py-1.5 rounded text-xs ${stage === s ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}>Confirm {s.replace('_', ' ')}</button>)}
+                      </div>
+                      <div className="border-t border-slate-800 pt-3 space-y-2">
+                        <div className="text-xs font-semibold text-white">Edit {cycle.current_stage} target band</div>
+                        <div className="grid grid-cols-3 gap-2">
+                          {(['tds_min', 'tds_max', 'ph_min', 'ph_max', 'ec_min', 'ec_max'] as const).map((key) => <label key={key} className="text-[10px] text-slate-400">{key.replace('_', ' ')}<input type="number" step="0.01" value={stageTargetsForm[key]} onChange={(e) => setStageTargetsForm({ ...stageTargetsForm, [key]: e.target.value })} className="w-full mt-1 px-2 py-1.5 rounded bg-slate-900 border border-slate-700 text-xs text-white" /></label>)}
+                        </div>
+                        <button type="button" onClick={handleSaveStageTargets} className="px-3 py-1.5 rounded bg-slate-700 hover:bg-slate-600 text-xs text-white">Save stage targets</button>
+                      </div>
+                      {cycleOptimization && <div className="border-t border-slate-800 pt-3 text-xs space-y-1"><div className="font-semibold text-white">Cycle-specific recommendation targets</div><div className="text-slate-400">Stage: {cycleOptimization.growth_stage} · harvest outcomes used: {cycleOptimization.outcome_cycles_available}</div><div className="text-slate-500">{cycleOptimization.outcome_adaptation}</div>{cycleOptimization.recommendations.map((r) => <div key={r.parameter} className="text-slate-300">{r.parameter}: [{r.target_min}, {r.target_max}] · {r.action}</div>)}</div>}
+                    </div>
+                    <form onSubmit={handleHarvest} className="p-4 rounded-lg bg-slate-950 border border-slate-800 space-y-3">
+                      <h4 className="text-sm font-semibold text-white">Post-harvest outcome</h4>
+                      {cycle.status === 'harvested' ? <div className="text-sm text-emerald-300">Harvest saved: {cycle.harvest.yield_kg} kg · quality {cycle.harvest.quality_score}/5 · outcome score {cycle.harvest.outcome_score}</div> : <>
+                        <input required type="number" min="0.01" step="0.01" placeholder="Measured yield (kg)" value={harvestForm.yield_kg} onChange={(e) => setHarvestForm({ ...harvestForm, yield_kg: e.target.value })} className="w-full px-3 py-2 rounded bg-slate-900 border border-slate-700 text-sm text-white" />
+                        <div className="grid grid-cols-2 gap-2"><label className="text-xs text-slate-400">Quality (1–5)<input required type="number" min="1" max="5" value={harvestForm.quality_score} onChange={(e) => setHarvestForm({ ...harvestForm, quality_score: e.target.value })} className="w-full mt-1 px-3 py-2 rounded bg-slate-900 border border-slate-700 text-sm text-white" /></label><label className="text-xs text-slate-400">Actual days<input required type="number" min="1" value={harvestForm.actual_days} onChange={(e) => setHarvestForm({ ...harvestForm, actual_days: e.target.value })} className="w-full mt-1 px-3 py-2 rounded bg-slate-900 border border-slate-700 text-sm text-white" /></label></div>
+                        <textarea placeholder="Harvest notes" value={harvestForm.notes} onChange={(e) => setHarvestForm({ ...harvestForm, notes: e.target.value })} className="w-full px-3 py-2 rounded bg-slate-900 border border-slate-700 text-sm text-white" rows={2} />
+                        <button className="w-full py-2 rounded bg-emerald-600 hover:bg-emerald-500 text-sm font-medium text-white">Save harvest outcome</button>
+                      </>}
+                      <p className="text-[11px] text-slate-500">Outcome calibration is exploratory and bounded. It learns target-band preferences from recorded cycles; no nutrient dose recipe or causal yield effect is inferred.</p>
+                    </form>
+                    <div className="lg:col-span-2 p-4 rounded-lg bg-slate-950 border border-slate-800 space-y-3">
+                      <h4 className="text-sm font-semibold text-white">Log an operator-confirmed intervention</h4>
+                      <p className="text-[11px] text-slate-500">Record the real amount, stock, reservoir volume, and readings before and after mixing. Saving this record never activates hardware.</p>
+                      <form onSubmit={handleRecordNutrientAction} className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                        <select value={actionForm.action_type} onChange={(e) => setActionForm({ ...actionForm, action_type: e.target.value })} className="px-2 py-2 rounded bg-slate-900 border border-slate-700 text-xs text-white"><option value="combined_nutrient">Combined nutrients</option><option value="nutrient_a">Nutrient A</option><option value="nutrient_b">Nutrient B</option><option value="acid">Acid</option><option value="base">Base</option><option value="water_top_up">Water top-up</option><option value="other">Other</option></select>
+                        <input required type="number" min="0" step="0.01" placeholder="Dose amount (mL)" value={actionForm.amount_ml} onChange={(e) => setActionForm({ ...actionForm, amount_ml: e.target.value })} className="px-2 py-2 rounded bg-slate-900 border border-slate-700 text-xs text-white" />
+                        <input placeholder="Stock name" value={actionForm.stock_name} onChange={(e) => setActionForm({ ...actionForm, stock_name: e.target.value })} className="px-2 py-2 rounded bg-slate-900 border border-slate-700 text-xs text-white" />
+                        <input placeholder="Stock concentration" value={actionForm.stock_concentration} onChange={(e) => setActionForm({ ...actionForm, stock_concentration: e.target.value })} className="px-2 py-2 rounded bg-slate-900 border border-slate-700 text-xs text-white" />
+                        <input type="number" min="0.01" step="0.1" placeholder="Reservoir volume (L)" value={actionForm.reservoir_volume_l} onChange={(e) => setActionForm({ ...actionForm, reservoir_volume_l: e.target.value })} className="px-2 py-2 rounded bg-slate-900 border border-slate-700 text-xs text-white" />
+                        <input type="number" step="0.01" placeholder="Before pH" value={actionForm.pre_ph} onChange={(e) => setActionForm({ ...actionForm, pre_ph: e.target.value })} className="px-2 py-2 rounded bg-slate-900 border border-slate-700 text-xs text-white" />
+                        <input type="number" step="0.01" placeholder="Before EC" value={actionForm.pre_ec} onChange={(e) => setActionForm({ ...actionForm, pre_ec: e.target.value })} className="px-2 py-2 rounded bg-slate-900 border border-slate-700 text-xs text-white" />
+                        <input type="number" step="0.01" placeholder="After pH" value={actionForm.post_ph} onChange={(e) => setActionForm({ ...actionForm, post_ph: e.target.value })} className="px-2 py-2 rounded bg-slate-900 border border-slate-700 text-xs text-white" />
+                        <input type="number" step="0.01" placeholder="After EC" value={actionForm.post_ec} onChange={(e) => setActionForm({ ...actionForm, post_ec: e.target.value })} className="px-2 py-2 rounded bg-slate-900 border border-slate-700 text-xs text-white" />
+                        <input type="number" min="0" placeholder="Mix/wait minutes" value={actionForm.wait_minutes} onChange={(e) => setActionForm({ ...actionForm, wait_minutes: e.target.value })} className="px-2 py-2 rounded bg-slate-900 border border-slate-700 text-xs text-white" />
+                        <input placeholder="Action notes" value={actionForm.notes} onChange={(e) => setActionForm({ ...actionForm, notes: e.target.value })} className="px-2 py-2 rounded bg-slate-900 border border-slate-700 text-xs text-white" />
+                        <button className="px-3 py-2 rounded bg-emerald-700 hover:bg-emerald-600 text-xs font-medium text-white">Save action record</button>
+                      </form>
+                      {nutrientActions.length > 0 && <div className="text-xs text-slate-400 space-y-1">Recent records: {nutrientActions.slice(0, 5).map((action) => <div key={action.id}>{action.action_type} · {action.amount_ml} mL · {action.reservoir_volume_l ?? 'volume unknown'} L · {action.created_at}</div>)}</div>}
+                    </div>
+                  </div>;
+                })()}
+                {!cropCycles.length && <p className="text-sm text-slate-400">No crop cycles yet. Create one above to begin stage tracking and outcome capture.</p>}
+              </div>
             </div>
           )}
 
