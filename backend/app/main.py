@@ -30,11 +30,11 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(
-    title="Federated AI Hydroponic Nutrient Optimization API",
+    title="Federated AI Hydroponic Monitoring and Forecasting API",
     version="1.0.0",
     description=(
-        "Production-oriented Federated Machine Learning (Flower + FedProx) and "
-        "PyTorch GRU forecasting platform for adaptive hydroponic nutrient optimization."
+        "Offline federated GRU simulations for hydroponic nutrient and IoT4Lettuce "
+        "environmental forecasting. Climate forecasts are separate from nutrient optimization."
     ),
     docs_url="/api/docs",
     openapi_url="/api/openapi.json",

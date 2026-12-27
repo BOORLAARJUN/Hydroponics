@@ -60,3 +60,42 @@ class SettingsUpdateRequest(BaseModel):
     forecast_horizon: Optional[int] = Field(default=None, ge=1, le=24)
     resample_freq: Optional[str] = None
     fl_config: Optional[Dict[str, Any]] = None
+
+
+class CropCycleCreateRequest(BaseModel):
+    client_id: str
+    crop_type: str
+    planted_at: str
+    expected_days: int = Field(ge=1, le=365)
+    target_yield_kg: Optional[float] = Field(default=None, gt=0, le=10000)
+    stage_targets: Optional[Dict[str, Dict[str, float]]] = None
+
+
+class CropStageUpdateRequest(BaseModel):
+    stage: str
+
+
+class CropStageTargetsUpdateRequest(BaseModel):
+    stage: str
+    targets: Dict[str, float]
+
+
+class HarvestFeedbackRequest(BaseModel):
+    yield_kg: float = Field(gt=0, le=10000)
+    quality_score: float = Field(ge=1, le=5)
+    actual_days: int = Field(ge=1, le=365)
+    notes: str = ""
+
+
+class NutrientActionCreateRequest(BaseModel):
+    client_id: str
+    cycle_id: Optional[int] = None
+    action_type: str = Field(pattern="^(nutrient_a|nutrient_b|combined_nutrient|acid|base|water_top_up|other)$")
+    amount_ml: float = Field(ge=0, le=50000)
+    stock_name: str = ""
+    stock_concentration: str = ""
+    reservoir_volume_l: Optional[float] = Field(default=None, gt=0, le=100000)
+    pre_action: Dict[str, Optional[float]] = Field(default_factory=dict)
+    post_action: Dict[str, Optional[float]] = Field(default_factory=dict)
+    wait_minutes: Optional[int] = Field(default=None, ge=0, le=1440)
+    notes: str = ""

@@ -178,3 +178,42 @@ class SystemSettings(Base):
     resample_freq: Mapped[str] = mapped_column(String(16), default="15min")
     fl_config_json: Mapped[dict] = mapped_column(JSON, default=dict)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+
+class CropCycle(Base):
+    """Software crop-cycle journal; photos and harvests support stage-aware targets."""
+    __tablename__ = "crop_cycles"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    client_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    crop_type: Mapped[str] = mapped_column(String(128), nullable=False)
+    planted_at: Mapped[str] = mapped_column(String(32), nullable=False)
+    expected_days: Mapped[int] = mapped_column(Integer, nullable=False)
+    target_yield_kg: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    current_stage: Mapped[str] = mapped_column(String(32), default="seedling", nullable=False)
+    stage_targets_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    status: Mapped[str] = mapped_column(String(32), default="active", nullable=False)
+    latest_photo_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    harvest_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+
+class NutrientAction(Base):
+    """Operator-confirmed dosing/intervention record for later local response modeling."""
+    __tablename__ = "nutrient_actions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    client_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    cycle_id: Mapped[Optional[int]] = mapped_column(Integer, index=True, nullable=True)
+    action_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    amount_ml: Mapped[float] = mapped_column(Float, nullable=False)
+    stock_name: Mapped[str] = mapped_column(String(128), default="", nullable=False)
+    stock_concentration: Mapped[str] = mapped_column(String(128), default="", nullable=False)
+    reservoir_volume_l: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    pre_action_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    post_action_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    wait_minutes: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    source: Mapped[str] = mapped_column(String(32), default="operator", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)

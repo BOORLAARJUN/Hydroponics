@@ -2,12 +2,14 @@
 
 import json
 import logging
-import shutil
+import random
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 import flwr as fl
+import numpy as np
+import torch
 from flwr.common import (
     EvaluateIns,
     FitIns,
@@ -41,6 +43,7 @@ def run_federated_training(
     fraction_fit: float = 1.0,
     window_size: int = 12,
     forecast_horizon: int = 4,
+    random_seed: Optional[int] = None,
     on_round_complete: Optional[Callable[[Dict[str, Any]], None]] = None,
 ) -> Dict[str, Any]:
     """Execute Flower FedProx federated learning across isolated simulated clients.
@@ -49,11 +52,31 @@ def run_federated_training(
     raw client datasets to the central server.
     """
     if client_ids is None:
-        client_ids = sorted(
-            [p.name for p in clients_data_dir.iterdir() if p.is_dir() and (p / "train.csv").exists()]
-        )
+        candidates = [p for p in clients_data_dir.iterdir() if p.is_dir() and (p / "train.csv").exists()]
+        managed_metadata = []
+        for path in candidates:
+            meta_path = path / "metadata.json"
+            if meta_path.is_file():
+                try:
+                    managed_metadata.append(json.loads(meta_path.read_text(encoding="utf-8")))
+                except (OSError, json.JSONDecodeError):
+                    continue
+        if any("federated_active" in meta for meta in managed_metadata):
+            client_ids = sorted(
+                meta["client_id"] for meta in managed_metadata
+                if meta.get("federated_active") is True
+                and (clients_data_dir / meta["client_id"] / "train.csv").is_file()
+            )
+        else:
+            # Lightweight synthetic test clients have no metadata manifest.
+            client_ids = sorted(path.name for path in candidates)
     if len(client_ids) < 2:
         raise ValueError(f"At least 2 clients required for federated training; found {client_ids}")
+
+    if random_seed is not None:
+        random.seed(random_seed)
+        np.random.seed(random_seed)
+        torch.manual_seed(random_seed)
 
     # Compute global scaler via sufficient statistics (counts, sums, sum_sqs) — no raw rows shared
     train_paths = [clients_data_dir / cid / "train.csv" for cid in client_ids]
@@ -193,9 +216,9 @@ def run_federated_training(
         version_dir = global_models_dir / version_tag
         save_model_bundle(version_dir, global_model, preprocessor, round_summary)
         latest_dir = global_models_dir / "latest"
-        if latest_dir.exists():
-            shutil.rmtree(latest_dir)
-        shutil.copytree(version_dir, latest_dir)
+        # Update files in place. Removing/replacing this directory recursively can
+        # fail for OneDrive/cloud-backed folders and can leave a partial bundle.
+        save_model_bundle(latest_dir, global_model, preprocessor, round_summary)
 
         if on_round_complete:
             on_round_complete(round_summary)

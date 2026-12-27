@@ -21,10 +21,12 @@ from backend.app.auth import (
 from backend.app.config import settings
 from backend.app.database import get_db
 from backend.app.models.db_models import (
+    CropCycle,
     DatasetRecord,
     FeedbackRecord,
     HydroponicClient,
     ModelVersion,
+    NutrientAction,
     NutrientRecommendation,
     SensorObservation,
     SystemSettings,
@@ -33,8 +35,13 @@ from backend.app.models.db_models import (
     User,
 )
 from backend.app.schemas import (
+    CropCycleCreateRequest,
+    CropStageUpdateRequest,
+    CropStageTargetsUpdateRequest,
     FederatedTrainRequest,
     FeedbackCreateRequest,
+    HarvestFeedbackRequest,
+    NutrientActionCreateRequest,
     PersonalizeRequest,
     SensorIngestRequest,
     SettingsUpdateRequest,
@@ -49,11 +56,30 @@ from backend.app.services.ml_service import (
     run_federated_job_sync,
     sync_datasets_and_clients_to_db,
 )
+from backend.app.services.environment_service import forecast_environment
 from ml.datasets.downloader import import_manual_dataset
 from ml.datasets.schema import CANONICAL_FEATURES, FEATURE_TO_MASK
 from ml.optimization.feedback import append_feedback_to_client_buffer, compute_prediction_error
+from ml.optimization.optimizer import CROP_TARGET_DEFAULTS
+from ml.vision.plant_features import extract_plant_image_features
 
 router = APIRouter(prefix="/api")
+
+
+@router.get("/environmental/forecast")
+def get_environmental_forecast(
+    stream: str = "inside_station_1",
+    _: User = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Forecast IoT4Lettuce climate variables from the saved environmental GRU."""
+    data_root = settings.DATA_DIR / "raw" / "IoT4Lettuce" / "IoT4Lettuce"
+    bundle_dir = settings.MODELS_DIR / "environmental" / "iot4lettuce_gru"
+    try:
+        return forecast_environment(data_root, bundle_dir, stream)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get("/health")
@@ -101,7 +127,7 @@ def list_datasets(
     _: User = Depends(get_current_user),
 ) -> List[Dict[str, Any]]:
     rows = db.query(DatasetRecord).order_by(DatasetRecord.id).all()
-    return [
+    result = [
         {
             "key": r.key,
             "name": r.name,
@@ -115,6 +141,25 @@ def list_datasets(
         }
         for r in rows
     ]
+    iot_root = settings.DATA_DIR / "raw" / "IoT4Lettuce" / "IoT4Lettuce"
+    if iot_root.is_dir():
+        result.append(
+            {
+                "key": "iot4lettuce",
+                "name": "IoT4Lettuce lettuce phenotyping dataset",
+                "doi": "Not recorded locally",
+                "url": "",
+                "license_name": "Unverified in local source folder",
+                "status": "present; environmental GRU trained",
+                "available_features": [
+                    "air_temp_c", "humidity_pct", "par_umol_m2_s",
+                    "plant_morphology", "plant_phenology", "spectral_measurements",
+                ],
+                "sampling_notes": "One greenhouse experiment, 2024-08-22 to 2024-10-03; mixed sensor and phenotyping cadences.",
+                "limitations": "No verified pH, EC, or TDS time series. Not currently used by the nutrient forecasting pipeline.",
+            }
+        )
+    return result
 
 
 @router.post("/datasets/prepare")
@@ -163,7 +208,12 @@ def list_clients(
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
 ) -> List[Dict[str, Any]]:
-    clients = db.query(HydroponicClient).order_by(HydroponicClient.client_id).all()
+    clients = (
+        db.query(HydroponicClient)
+        .filter(HydroponicClient.status == "ready")
+        .order_by(HydroponicClient.client_id)
+        .all()
+    )
     results = []
     for c in clients:
         has_local = (settings.MODELS_DIR / "clients" / c.client_id / "weights.pt").exists()
@@ -392,17 +442,201 @@ def get_forecast(
 @router.get("/optimize/{client_id}")
 def get_optimization(
     client_id: str,
+    cycle_id: Optional[int] = None,
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
 ) -> Dict[str, Any]:
     try:
-        return generate_client_optimization(db, client_id)
+        return generate_client_optimization(db, client_id, cycle_id=cycle_id)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
+def _cycle_payload(row: CropCycle) -> Dict[str, Any]:
+    return {
+        "id": row.id, "client_id": row.client_id, "crop_type": row.crop_type,
+        "planted_at": row.planted_at, "expected_days": row.expected_days,
+        "target_yield_kg": row.target_yield_kg, "current_stage": row.current_stage,
+        "stage_targets": row.stage_targets_json or {}, "status": row.status,
+        "latest_photo": row.latest_photo_json or {}, "harvest": row.harvest_json or {},
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+    }
+
+
+@router.get("/crop-cycles")
+def list_crop_cycles(client_id: Optional[str] = None, db: Session = Depends(get_db),
+                     _: User = Depends(get_current_user)) -> List[Dict[str, Any]]:
+    query = db.query(CropCycle)
+    if client_id:
+        query = query.filter(CropCycle.client_id == client_id)
+    return [_cycle_payload(row) for row in query.order_by(CropCycle.id.desc()).limit(100).all()]
+
+
+@router.post("/crop-cycles")
+def create_crop_cycle(req: CropCycleCreateRequest, db: Session = Depends(get_db),
+                      _: User = Depends(require_roles(["admin", "operator"]))) -> Dict[str, Any]:
+    client = db.query(HydroponicClient).filter(HydroponicClient.client_id == req.client_id).first()
+    if client is None:
+        raise HTTPException(status_code=404, detail="Unknown hydroponic client")
+    try:
+        planted = datetime.fromisoformat(req.planted_at.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="planted_at must be an ISO date or timestamp") from exc
+    base = CROP_TARGET_DEFAULTS.get(
+        req.crop_type, CROP_TARGET_DEFAULTS.get(client.crop_type, CROP_TARGET_DEFAULTS["Lettuce (Hydroponic)"])
+    )
+    from dataclasses import asdict
+    base_dict = asdict(base)
+    base_dict.pop("crop_type", None)
+    profiles = {}
+    for stage, factor in (("seedling", 0.70), ("vegetative", 0.85), ("maturing", 1.0), ("harvest_ready", 1.0)):
+        profiles[stage] = {
+            "tds_min": base.tds_min * factor, "tds_max": base.tds_max * factor,
+            "ph_min": base.ph_min, "ph_max": base.ph_max,
+            "ec_min": base.ec_min * factor, "ec_max": base.ec_max * factor,
+        }
+    profiles.update(req.stage_targets or {})
+    row = CropCycle(client_id=req.client_id, crop_type=req.crop_type, planted_at=planted.isoformat(),
+                    expected_days=req.expected_days, target_yield_kg=req.target_yield_kg,
+                    stage_targets_json=profiles)
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return _cycle_payload(row)
+
+
+@router.post("/crop-cycles/{cycle_id}/photos")
+async def analyze_crop_photo(cycle_id: int, image: UploadFile = File(...), db: Session = Depends(get_db),
+                             _: User = Depends(require_roles(["admin", "operator"]))) -> Dict[str, Any]:
+    row = db.query(CropCycle).filter(CropCycle.id == cycle_id).first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Crop cycle not found")
+    if image.content_type not in {"image/jpeg", "image/png", "image/webp"}:
+        raise HTTPException(status_code=415, detail="Upload a JPEG, PNG, or WebP plant photo")
+    raw = await image.read(10 * 1024 * 1024 + 1)
+    if len(raw) > 10 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Plant photos must be 10 MB or smaller")
+    try:
+        from io import BytesIO
+        from PIL import Image
+        im = Image.open(BytesIO(raw))
+        image_features = extract_plant_image_features(im)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Could not read image") from exc
+    fraction = float(image_features["plant_green_fraction"])
+    suggestion = "seedling" if fraction < 0.18 else "vegetative" if fraction < 0.48 else "maturing"
+    result = {"filename": Path(image.filename or "plant-photo").name, **image_features,
+              "suggested_stage": suggestion, "confidence": "low", "requires_user_confirmation": True,
+              "method": "segmented foreground and green-pixel growth proxies; not a trained crop-stage vision model"}
+    row.latest_photo_json = result
+    db.commit()
+    return result
+
+
+@router.post("/crop-cycles/{cycle_id}/stage")
+def confirm_crop_stage(cycle_id: int, req: CropStageUpdateRequest, db: Session = Depends(get_db),
+                       _: User = Depends(require_roles(["admin", "operator"]))) -> Dict[str, Any]:
+    stage = req.stage.strip().lower()
+    if stage not in {"seedling", "vegetative", "maturing", "harvest_ready"}:
+        raise HTTPException(status_code=422, detail="stage must be seedling, vegetative, maturing, or harvest_ready")
+    row = db.query(CropCycle).filter(CropCycle.id == cycle_id).first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Crop cycle not found")
+    row.current_stage = stage
+    db.commit()
+    return _cycle_payload(row)
+
+
+@router.put("/crop-cycles/{cycle_id}/stage-targets")
+def update_crop_stage_targets(cycle_id: int, req: CropStageTargetsUpdateRequest, db: Session = Depends(get_db),
+                              _: User = Depends(require_roles(["admin", "operator"]))) -> Dict[str, Any]:
+    required = {"tds_min", "tds_max", "ph_min", "ph_max", "ec_min", "ec_max"}
+    if req.stage not in {"seedling", "vegetative", "maturing", "harvest_ready"} or set(req.targets) != required:
+        raise HTTPException(status_code=422, detail="Provide a valid stage and all six target bounds")
+    t = req.targets
+    if not (0 <= t["tds_min"] < t["tds_max"] <= 5000 and 0 <= t["ph_min"] < t["ph_max"] <= 14
+            and 0 <= t["ec_min"] < t["ec_max"] <= 10):
+        raise HTTPException(status_code=422, detail="Target bands must have valid increasing TDS, pH, and EC bounds")
+    row = db.query(CropCycle).filter(CropCycle.id == cycle_id).first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Crop cycle not found")
+    profiles = dict(row.stage_targets_json or {})
+    profiles[req.stage] = {key: float(value) for key, value in t.items()}
+    row.stage_targets_json = profiles
+    db.commit()
+    return _cycle_payload(row)
+
+
+@router.post("/crop-cycles/{cycle_id}/harvest")
+def record_harvest(cycle_id: int, req: HarvestFeedbackRequest, db: Session = Depends(get_db),
+                   _: User = Depends(require_roles(["admin", "operator"]))) -> Dict[str, Any]:
+    row = db.query(CropCycle).filter(CropCycle.id == cycle_id).first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Crop cycle not found")
+    yield_ratio = min(1.0, req.yield_kg / row.target_yield_kg) if row.target_yield_kg else 0.5
+    duration_score = max(0.0, 1.0 - abs(req.actual_days - row.expected_days) / max(1, row.expected_days))
+    score = 0.5 * yield_ratio + 0.3 * ((req.quality_score - 1) / 4) + 0.2 * duration_score
+    targets = row.stage_targets_json or {}
+    stage_targets = {}
+    for stage, values in targets.items():
+        stage_targets[stage] = {
+            "tds_mid": (float(values["tds_min"]) + float(values["tds_max"])) / 2,
+            "ec_mid": (float(values["ec_min"]) + float(values["ec_max"])) / 2,
+            "ph_mid": (float(values["ph_min"]) + float(values["ph_max"])) / 2,
+        }
+    row.harvest_json = {"yield_kg": req.yield_kg, "quality_score": req.quality_score,
+                        "actual_days": req.actual_days, "outcome_score": round(score, 4),
+                        "notes": req.notes, "stage_targets_used": stage_targets,
+                        "recorded_at": datetime.now(timezone.utc).isoformat()}
+    row.status = "harvested"
+    db.commit()
+    return _cycle_payload(row)
+
+
+@router.get("/nutrient-actions")
+def list_nutrient_actions(client_id: str, cycle_id: Optional[int] = None, limit: int = 100,
+                          db: Session = Depends(get_db),
+                          _: User = Depends(get_current_user)) -> List[Dict[str, Any]]:
+    query = db.query(NutrientAction).filter(NutrientAction.client_id == client_id)
+    if cycle_id is not None:
+        query = query.filter(NutrientAction.cycle_id == cycle_id)
+    return [{
+        "id": row.id, "client_id": row.client_id, "cycle_id": row.cycle_id,
+        "action_type": row.action_type, "amount_ml": row.amount_ml,
+        "stock_name": row.stock_name, "stock_concentration": row.stock_concentration,
+        "reservoir_volume_l": row.reservoir_volume_l,
+        "pre_action": row.pre_action_json or {}, "post_action": row.post_action_json or {},
+        "wait_minutes": row.wait_minutes, "notes": row.notes,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+    } for row in query.order_by(NutrientAction.id.desc()).limit(max(1, min(limit, 500))).all()]
+
+
+@router.post("/nutrient-actions")
+def record_nutrient_action(req: NutrientActionCreateRequest, db: Session = Depends(get_db),
+                           _: User = Depends(require_roles(["admin", "operator"]))) -> Dict[str, Any]:
+    client = db.query(HydroponicClient).filter(HydroponicClient.client_id == req.client_id).first()
+    if client is None:
+        raise HTTPException(status_code=404, detail="Unknown hydroponic client")
+    if req.cycle_id is not None:
+        cycle = db.query(CropCycle).filter(
+            CropCycle.id == req.cycle_id, CropCycle.client_id == req.client_id
+        ).first()
+        if cycle is None:
+            raise HTTPException(status_code=404, detail="Crop cycle not found for this client")
+    row = NutrientAction(
+        client_id=req.client_id, cycle_id=req.cycle_id, action_type=req.action_type,
+        amount_ml=req.amount_ml, stock_name=req.stock_name,
+        stock_concentration=req.stock_concentration,
+        reservoir_volume_l=req.reservoir_volume_l,
+        pre_action_json=req.pre_action, post_action_json=req.post_action,
+        wait_minutes=req.wait_minutes, notes=req.notes, source="operator",
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return {"id": row.id, "status": "recorded", "message": "Action stored for future response analysis; no dosing was triggered."}
 # --- Hardware Sensor Ingestion (Future Integration Interface) ---
 @router.post("/sensors/ingest")
 def ingest_sensor_observation(

@@ -17,6 +17,7 @@ from backend.app.database import SessionLocal
 from backend.app.models.db_models import (
     DatasetRecord,
     ForecastRecord,
+    CropCycle,
     HydroponicClient,
     ModelVersion,
     NutrientRecommendation,
@@ -64,7 +65,8 @@ def sync_datasets_and_clients_to_db(db: Session, client_summary: Optional[Dict[s
         client_summary = {}
         for meta_file in sorted(clients_dir.glob("*/metadata.json")):
             m = json.loads(meta_file.read_text(encoding="utf-8"))
-            client_summary[m["client_id"]] = m
+            if m.get("federated_active", True):
+                client_summary[m["client_id"]] = m
 
     if client_summary:
         for cid, meta in client_summary.items():
@@ -90,6 +92,15 @@ def sync_datasets_and_clients_to_db(db: Session, client_summary: Optional[Dict[s
                 c_rec.train_rows = meta["train_rows"]
                 c_rec.val_rows = meta["val_rows"]
                 c_rec.test_rows = meta["test_rows"]
+                c_rec.display_name = meta["display_name"]
+                c_rec.dataset_key = meta["dataset_key"]
+                c_rec.crop_type = meta["crop_type"]
+                c_rec.status = "ready"
+
+        active_ids = set(client_summary)
+        for c_rec in db.query(HydroponicClient).all():
+            if c_rec.client_id not in active_ids:
+                c_rec.status = "inactive"
 
     # Ensure SystemSettings row exists
     sys_cfg = db.query(SystemSettings).first()
@@ -329,7 +340,67 @@ def generate_client_forecast(
     }
 
 
-def generate_client_optimization(db: Session, client_id: str) -> Dict[str, Any]:
+def _cycle_stage_targets(cycle: CropCycle, base: CropTargetRanges) -> CropTargetRanges:
+    profile = (cycle.stage_targets_json or {}).get(cycle.current_stage) or {}
+    return CropTargetRanges(
+        crop_type=cycle.crop_type,
+        tds_min=float(profile.get("tds_min", base.tds_min)),
+        tds_max=float(profile.get("tds_max", base.tds_max)),
+        ph_min=float(profile.get("ph_min", base.ph_min)),
+        ph_max=float(profile.get("ph_max", base.ph_max)),
+        ec_min=float(profile.get("ec_min", base.ec_min)),
+        ec_max=float(profile.get("ec_max", base.ec_max)),
+        max_tds_step_ppm=base.max_tds_step_ppm,
+        max_ph_step=base.max_ph_step,
+        max_ec_step=base.max_ec_step,
+    )
+
+
+def _outcome_calibrate_targets(db: Session, client_id: str, cycle: CropCycle, stage_targets: CropTargetRanges,
+                               base: CropTargetRanges) -> tuple[CropTargetRanges, int]:
+    """Blend successful same-crop/stage user profiles after three outcomes, with tight prior bounds."""
+    rows = db.query(CropCycle).filter(
+        CropCycle.client_id == client_id, CropCycle.crop_type == cycle.crop_type,
+        CropCycle.status == "harvested",
+    ).all()
+    samples = []
+    for row in rows:
+        harvest = row.harvest_json or {}
+        profile = (harvest.get("stage_targets_used") or {}).get(cycle.current_stage)
+        score = harvest.get("outcome_score")
+        if profile and score is not None:
+            samples.append((profile, max(0.05, float(score))))
+    if len(samples) < 3:
+        return stage_targets, len(samples)
+
+    def blend(key: str, baseline: float, configured: float) -> float:
+        weighted = sum(float(profile[key]) * weight for profile, weight in samples) / sum(w for _, w in samples)
+        candidate = 0.5 * configured + 0.5 * weighted
+        return min(baseline * 1.10, max(baseline * 0.90, candidate))
+
+    tds_mid = blend("tds_mid", (base.tds_min + base.tds_max) / 2, (stage_targets.tds_min + stage_targets.tds_max) / 2)
+    ec_mid = blend("ec_mid", (base.ec_min + base.ec_max) / 2, (stage_targets.ec_min + stage_targets.ec_max) / 2)
+    ph_mid = blend("ph_mid", (base.ph_min + base.ph_max) / 2, (stage_targets.ph_min + stage_targets.ph_max) / 2)
+    tds_width = stage_targets.tds_max - stage_targets.tds_min
+    ec_width = stage_targets.ec_max - stage_targets.ec_min
+    ph_width = stage_targets.ph_max - stage_targets.ph_min
+    ph_mid = min((base.ph_min + base.ph_max) / 2 + 0.2, max((base.ph_min + base.ph_max) / 2 - 0.2, ph_mid))
+    tds_min = max(base.tds_min * 0.90, tds_mid - tds_width / 2)
+    tds_max = min(base.tds_max * 1.10, tds_mid + tds_width / 2)
+    ec_min = max(base.ec_min * 0.90, ec_mid - ec_width / 2)
+    ec_max = min(base.ec_max * 1.10, ec_mid + ec_width / 2)
+    ph_min = max(base.ph_min - 0.2, ph_mid - ph_width / 2)
+    ph_max = min(base.ph_max + 0.2, ph_mid + ph_width / 2)
+    return CropTargetRanges(
+        crop_type=cycle.crop_type,
+        tds_min=tds_min, tds_max=max(tds_min, tds_max),
+        ph_min=ph_min, ph_max=max(ph_min, ph_max),
+        ec_min=ec_min, ec_max=max(ec_min, ec_max),
+        max_tds_step_ppm=base.max_tds_step_ppm, max_ph_step=base.max_ph_step, max_ec_step=base.max_ec_step,
+    ), len(samples)
+
+
+def generate_client_optimization(db: Session, client_id: str, cycle_id: Optional[int] = None) -> Dict[str, Any]:
     """Run reactive + proactive nutrient optimization for a client."""
     client_row = db.query(HydroponicClient).filter(HydroponicClient.client_id == client_id).first()
     if client_row is None:
@@ -361,10 +432,34 @@ def generate_client_optimization(db: Session, client_id: str) -> Dict[str, Any]:
         raw_t = sys_cfg.crop_targets_json[client_row.crop_type]
         crop_targets = CropTargetRanges(**raw_t)
 
+    cycle = None
+    outcome_count = 0
+    if cycle_id is not None:
+        cycle = db.query(CropCycle).filter(CropCycle.id == cycle_id, CropCycle.client_id == client_id).first()
+        if cycle is None:
+            raise ValueError(f"Unknown crop cycle '{cycle_id}' for client '{client_id}'")
+        base_targets = crop_targets
+        crop_targets = _cycle_stage_targets(cycle, crop_targets)
+        crop_targets, outcome_count = _outcome_calibrate_targets(
+            db, client_id, cycle, crop_targets, base_targets
+        )
+
     optimizer = NutrientOptimizer(targets=crop_targets)
     result = optimizer.evaluate(current=current, predicted=predicted).to_dict()
     result["client_id"] = client_id
     result["model_trained"] = forecast_res.get("model_trained", False)
+    result["cycle_id"] = cycle.id if cycle else None
+    result["growth_stage"] = cycle.current_stage if cycle else None
+    result["target_basis"] = (
+        "outcome_calibrated_stage_profile" if cycle and outcome_count >= 3
+        else "configured_cycle_stage_profile" if cycle
+        else "configured_crop_profile"
+    )
+    result["outcome_cycles_available"] = outcome_count
+    result["outcome_adaptation"] = (
+        "Bounded exploratory calibration from same-crop harvest outcomes (minimum three records)."
+        if outcome_count >= 3 else "Using configured crop/stage profile; three same-crop harvest outcomes are required before bounded calibration."
+    )
 
     db.add(
         NutrientRecommendation(
